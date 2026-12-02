@@ -63,6 +63,7 @@ Point d'entrée unique dans la barre latérale d'Antigravity.
 
 ## 4. Hors périmètre V1 (Feuille de route V2)
 
+- **Internationalisation (EN / FR) :** Ajout d'un réglage `vibeguard.language` (`auto`, `en`, `fr`) avec dictionnaires locaux (`src/i18n/`) pour traduire les diagnostics Radar, le Cockpit, les notifications et les prompts de correction, complété par `package.nls.json` / `package.nls.fr.json` pour les commandes et réglages.
 - **Configuration Debug en 1 clic (`launch.json`) :** Détection automatique de la stack du projet (Next.js, Vite, Node.js, Python, Extension VS Code/Antigravity) pour générer un fichier `.vscode/launch.json` prêt à l'emploi, accompagné d'un mini-guide intégré (poser un breakpoint, inspecter les variables, avancer pas à pas).
 - **Packager de debug chirurgical :** Capture automatique des erreurs terminal + dernier diff Git pour générer un prompt de débogage structuré (_Hypothèse → Cause → Correctif minimal_).
 - **Carte d'architecture vivante (Webview) :** Graphe interactif distinguant visuellement Frontend, Backend, Base de données et API externes.

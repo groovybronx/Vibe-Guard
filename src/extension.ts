@@ -4,10 +4,22 @@ import { getConfig, IGNORED_DIRECTORIES, onConfigChange } from './config';
 import { analyzeBlastRadius, isIgnoredPath } from './git/blastRadius';
 import { GitClient } from './git/gitClient';
 import { SnapshotManager } from './git/snapshotManager';
+import { analyzeDocument, isSupportedRadarFile } from './radar/analyzer';
+import { buildFixPrompt } from './radar/promptBuilder';
 import type { SnapshotMeta, VibeGuardConfig } from './types';
+import { VibeGuardCodeActionProvider } from './ui/codeActions';
+import { DiagnosticsController } from './ui/diagnostics';
 import { StatusBarController } from './ui/statusBar';
 
 let outputChannel: vscode.OutputChannel | undefined;
+
+function toWorkspaceRelativePath(uri: vscode.Uri, workspaceRoot: string): string {
+  const relative = path.relative(workspaceRoot, uri.fsPath);
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    return uri.fsPath.replace(/\\/g, '/');
+  }
+  return relative.replace(/\\/g, '/');
+}
 
 function shouldIgnoreUri(uri: vscode.Uri, workspaceRoot: string): boolean {
   const relative = path.relative(workspaceRoot, uri.fsPath);
@@ -23,14 +35,24 @@ function shouldIgnoreUri(uri: vscode.Uri, workspaceRoot: string): boolean {
 }
 
 /**
- * Activates the VibeGuard extension (Session 2: Git safety net & Blast Radius).
+ * Activates the VibeGuard extension (Git safety net, Blast Radius, and local Radar).
  */
 export function activate(context: vscode.ExtensionContext): void {
   outputChannel = vscode.window.createOutputChannel('VibeGuard');
   context.subscriptions.push(outputChannel);
 
   const statusBar = new StatusBarController();
-  context.subscriptions.push(statusBar);
+  const diagnosticsController = new DiagnosticsController();
+  context.subscriptions.push(statusBar, diagnosticsController);
+
+  context.subscriptions.push(
+    vscode.languages.registerHoverProvider({ scheme: 'file' }, diagnosticsController),
+    vscode.languages.registerCodeActionsProvider(
+      { scheme: 'file' },
+      new VibeGuardCodeActionProvider(),
+      { providedCodeActionKinds: VibeGuardCodeActionProvider.providedCodeActionKinds },
+    ),
+  );
 
   const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
   if (!workspaceFolder) {
@@ -43,7 +65,36 @@ export function activate(context: vscode.ExtensionContext): void {
   const snapshotManager = new SnapshotManager(gitClient);
   let currentConfig: VibeGuardConfig = getConfig();
   const notifiedSensitiveFiles = new Set<string>();
-  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+  let blastDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+  let radarDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const runRadarForDocument = async (document: vscode.TextDocument): Promise<number> => {
+    try {
+      if (document.uri.scheme !== 'file') {
+        return 0;
+      }
+      const relPath = toWorkspaceRelativePath(document.uri, workspaceRoot);
+      if (!isSupportedRadarFile(relPath)) {
+        return 0;
+      }
+      const findings = await analyzeDocument(relPath, document.getText());
+      diagnosticsController.updateDiagnostics(document.uri, findings);
+      return findings.length;
+    } catch (error: unknown) {
+      outputChannel?.appendLine(`VibeGuard radar error: ${String(error)}`);
+      return 0;
+    }
+  };
+
+  const scheduleRadarScan = (document: vscode.TextDocument): void => {
+    if (radarDebounceTimer) {
+      clearTimeout(radarDebounceTimer);
+    }
+    const delay = Math.max(50, currentConfig.radarDebounceMs);
+    radarDebounceTimer = setTimeout(() => {
+      void runRadarForDocument(document);
+    }, delay);
+  };
 
   const refreshBlastRadius = async (): Promise<void> => {
     try {
@@ -56,7 +107,6 @@ export function activate(context: vscode.ExtensionContext): void {
       const report = await analyzeBlastRadius(gitClient, currentConfig);
       statusBar.updateBlastRadius(report);
 
-      // Clear previously notified files that are no longer dirty
       for (const prev of Array.from(notifiedSensitiveFiles)) {
         if (!report.sensitiveFilesTouched.includes(prev)) {
           notifiedSensitiveFiles.delete(prev);
@@ -86,12 +136,12 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
-  const scheduleRefresh = (): void => {
-    if (debounceTimer) {
-      clearTimeout(debounceTimer);
+  const scheduleBlastRefresh = (): void => {
+    if (blastDebounceTimer) {
+      clearTimeout(blastDebounceTimer);
     }
     const delay = Math.max(300, currentConfig.radarDebounceMs);
-    debounceTimer = setTimeout(() => {
+    blastDebounceTimer = setTimeout(() => {
       void refreshBlastRadius();
     }, delay);
   };
@@ -201,10 +251,55 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vibeguard.scanWorkspace', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        void vscode.window.showInformationMessage(
+          'VibeGuard : ouvrez un fichier pour lancer le scan Radar.',
+        );
+        return;
+      }
+      const count = await runRadarForDocument(editor.document);
+      void vscode.window.showInformationMessage(
+        count === 0
+          ? 'VibeGuard Radar : aucune alerte détectée sur ce fichier.'
+          : `VibeGuard Radar : ${count} alerte(s) détectée(s) sur ce fichier.`,
+      );
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'vibeguard.copyFixPrompt',
+      async (uri?: vscode.Uri, diagnostic?: vscode.Diagnostic) => {
+        if (!uri || !diagnostic) {
+          void vscode.window.showWarningMessage(
+            'VibeGuard : sélectionnez un diagnostic VibeGuard pour copier son prompt.',
+          );
+          return;
+        }
+        const finding = diagnosticsController.findFindingForDiagnostic(uri, diagnostic);
+        if (!finding) {
+          void vscode.window.showWarningMessage(
+            'VibeGuard : impossible de retrouver le détail de cette alerte.',
+          );
+          return;
+        }
+        const prompt = buildFixPrompt(finding);
+        await vscode.env.clipboard.writeText(prompt);
+        void vscode.window.showInformationMessage(
+          'VibeGuard : prompt de correction copié dans le presse-papiers.',
+        );
+      },
+    ),
+  );
+
+  // Blast Radius file watcher
   const watcher = vscode.workspace.createFileSystemWatcher('**/*');
   const onFileEvent = (uri: vscode.Uri): void => {
     if (!shouldIgnoreUri(uri, workspaceRoot)) {
-      scheduleRefresh();
+      scheduleBlastRefresh();
     }
   };
   context.subscriptions.push(
@@ -214,23 +309,39 @@ export function activate(context: vscode.ExtensionContext): void {
     watcher.onDidDelete(onFileEvent),
   );
 
+  // Radar listeners
+  context.subscriptions.push(
+    vscode.workspace.onDidSaveTextDocument((document) => {
+      scheduleRadarScan(document);
+    }),
+    vscode.workspace.onDidOpenTextDocument((document) => {
+      void runRadarForDocument(document);
+    }),
+  );
+
   context.subscriptions.push(
     onConfigChange((updatedConfig) => {
       currentConfig = updatedConfig;
-      scheduleRefresh();
+      scheduleBlastRefresh();
     }),
   );
 
   context.subscriptions.push({
     dispose: () => {
-      if (debounceTimer) {
-        clearTimeout(debounceTimer);
+      if (blastDebounceTimer) {
+        clearTimeout(blastDebounceTimer);
+      }
+      if (radarDebounceTimer) {
+        clearTimeout(radarDebounceTimer);
       }
     },
   });
 
   outputChannel.appendLine(`VibeGuard activated for workspace: ${workspaceRoot}`);
   void refreshBlastRadius();
+  if (vscode.window.activeTextEditor) {
+    void runRadarForDocument(vscode.window.activeTextEditor.document);
+  }
 }
 
 /**
