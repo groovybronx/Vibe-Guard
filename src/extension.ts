@@ -8,7 +8,9 @@ import { analyzeDocument, isSupportedRadarFile } from './radar/analyzer';
 import { buildFixPrompt } from './radar/promptBuilder';
 import type { SnapshotMeta, VibeGuardConfig } from './types';
 import { VibeGuardCodeActionProvider } from './ui/codeActions';
+import { type CockpitNode, CockpitProvider, PREFLIGHT_STATE_KEY } from './ui/cockpitProvider';
 import { DiagnosticsController } from './ui/diagnostics';
+import { type PreflightStateMap, toggleManualPreflightState } from './ui/preflight';
 import { StatusBarController } from './ui/statusBar';
 
 let outputChannel: vscode.OutputChannel | undefined;
@@ -68,6 +70,42 @@ export function activate(context: vscode.ExtensionContext): void {
   let blastDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   let radarDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
+  const cockpitProvider = new CockpitProvider(workspaceRoot, context.workspaceState, async () => {
+    const isGitRepo = await gitClient.isRepository();
+    if (!isGitRepo) {
+      return {
+        isGitRepo: false,
+        latestSnapshot: null,
+        blastRadius: null,
+        diagnosticEntries: diagnosticsController.getAllEntries(),
+      };
+    }
+
+    const [snapshots, blastRadius] = await Promise.all([
+      snapshotManager.listSnapshots(),
+      analyzeBlastRadius(gitClient, currentConfig),
+    ]);
+
+    return {
+      isGitRepo: true,
+      latestSnapshot: snapshots[0] ?? null,
+      blastRadius,
+      diagnosticEntries: diagnosticsController.getAllEntries(),
+    };
+  });
+
+  const cockpitTreeView = vscode.window.createTreeView('vibeguard.cockpit', {
+    treeDataProvider: cockpitProvider,
+    showCollapseAll: true,
+  });
+  context.subscriptions.push(
+    cockpitProvider,
+    cockpitTreeView,
+    diagnosticsController.onDidChangeDiagnostics(() => {
+      cockpitProvider.refresh();
+    }),
+  );
+
   const runRadarForDocument = async (document: vscode.TextDocument): Promise<number> => {
     try {
       if (document.uri.scheme !== 'file') {
@@ -101,11 +139,13 @@ export function activate(context: vscode.ExtensionContext): void {
       const isRepo = await gitClient.isRepository();
       if (!isRepo) {
         statusBar.showUninitialized();
+        cockpitProvider.refresh();
         return;
       }
 
       const report = await analyzeBlastRadius(gitClient, currentConfig);
       statusBar.updateBlastRadius(report);
+      cockpitProvider.refresh();
 
       for (const prev of Array.from(notifiedSensitiveFiles)) {
         if (!report.sensitiveFilesTouched.includes(prev)) {
@@ -185,6 +225,7 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage(
         `VibeGuard : snapshot créé (${snapshot.id}, ${snapshot.filesCount} fichier(s)).`,
       );
+      cockpitProvider.refresh();
     }),
   );
 
@@ -272,17 +313,19 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand(
       'vibeguard.copyFixPrompt',
-      async (uri?: vscode.Uri, diagnostic?: vscode.Diagnostic) => {
-        if (!uri || !diagnostic) {
-          void vscode.window.showWarningMessage(
-            'VibeGuard : sélectionnez un diagnostic VibeGuard pour copier son prompt.',
-          );
-          return;
+      async (uriOrNode?: vscode.Uri | CockpitNode, diagnostic?: vscode.Diagnostic) => {
+        let finding =
+          uriOrNode && 'kind' in uriOrNode && uriOrNode.kind === 'radarAlert'
+            ? uriOrNode.entry.finding
+            : undefined;
+
+        if (!finding && uriOrNode instanceof vscode.Uri && diagnostic) {
+          finding = diagnosticsController.findFindingForDiagnostic(uriOrNode, diagnostic);
         }
-        const finding = diagnosticsController.findFindingForDiagnostic(uri, diagnostic);
+
         if (!finding) {
           void vscode.window.showWarningMessage(
-            'VibeGuard : impossible de retrouver le détail de cette alerte.',
+            'VibeGuard : sélectionnez un diagnostic VibeGuard pour copier son prompt.',
           );
           return;
         }
@@ -293,6 +336,25 @@ export function activate(context: vscode.ExtensionContext): void {
         );
       },
     ),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vibeguard.refreshCockpit', async () => {
+      await refreshBlastRadius();
+      cockpitProvider.refresh();
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vibeguard.togglePreflightItem', async (itemId?: string) => {
+      if (!itemId) {
+        return;
+      }
+      const currentState = context.workspaceState.get<PreflightStateMap>(PREFLIGHT_STATE_KEY, {});
+      const nextState = toggleManualPreflightState(currentState, itemId);
+      await context.workspaceState.update(PREFLIGHT_STATE_KEY, nextState);
+      cockpitProvider.refresh();
+    }),
   );
 
   // Blast Radius file watcher

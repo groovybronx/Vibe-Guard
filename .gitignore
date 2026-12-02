@@ -3,3 +3,4 @@ dist/
 coverage/
 *.vsix
 .DS_Store
+.env

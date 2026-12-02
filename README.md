@@ -1,0 +1,16 @@
+# VibeGuard
+
+**VibeGuard** is a 100% local safety net and static security/cost radar extension for Antigravity and VS Code, built for vibecoders, solo-builders, and fast-moving teams.
+
+## Key Features
+
+- **1-Click Git Init (`vibeguard.initGit`)**: Initializes a Git repository on `main`, generates a safe `.gitignore`, and creates an initial commit.
+- **Isolated Git Snapshots & 1-Click Rollback**: Captures working-tree snapshots under `refs/vibeguard/snapshots/` without polluting `main`/`HEAD`, and restores them with a modal file-impact confirmation and automatic pre-rollback backup.
+- **Blast Radius Gauge**: Real-time status bar indicator (green / yellow / red) tracking modified files, deleted lines, and sensitive paths (`.env*`, `**/auth/**`, `**/migrations/**`, `package.json`, schemas).
+- **Local Security & Cost Radar**: Runs asynchronously on save/open (< 150 ms target, 0 LLM calls) to detect hardcoded API keys, `NEXT_PUBLIC_`/`VITE_` secret leaks, `useEffect` API cost loops, permissive CORS, unprotected mutative routes, and sensitive `console.log` calls.
+- **Surgical Fix Prompt Quick Fix**: Generates a focused fix prompt citing only the affected file and line range and copies it to the clipboard in one click.
+- **Cockpit Sidebar & Pre-flight Checklist**: Unified TreeView showing project status, grouped Radar alerts, and an interactive automatic + manual pre-flight checklist.
+
+## Privacy
+
+All Git checks and static code analyses run **100% locally**. No source code, secret, or telemetry ever leaves your machine.

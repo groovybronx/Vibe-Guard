@@ -1,0 +1,17 @@
+.vscode/
+.gitignore
+.prettierignore
+.prettierrc
+eslint.config.mjs
+tsconfig.json
+src/
+fixtures/
+node_modules/
+coverage/
+**/*.map
+**/*.ts
+PRD.md
+ARCHITECTURE.md
+AGENTS.md
+PROMPT_SESSION_1.md
+*.vsix

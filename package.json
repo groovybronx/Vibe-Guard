@@ -5,6 +5,10 @@
   "version": "0.1.0",
   "publisher": "groovybronx",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/groovybronx/Vibe-Guard"
+  },
   "icon": "assets/icon.png",
   "engines": {
     "vscode": "^1.90.0"
@@ -42,12 +46,17 @@
       },
       {
         "command": "vibeguard.copyFixPrompt",
-        "title": "VibeGuard: Copier le prompt de correction"
+        "title": "VibeGuard: Copier le prompt de correction",
+        "icon": "$(copy)"
       },
       {
         "command": "vibeguard.refreshCockpit",
         "title": "VibeGuard: Actualiser le Cockpit",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "vibeguard.togglePreflightItem",
+        "title": "VibeGuard: Basculer un élément Pre-flight"
       }
     ],
     "viewsContainers": {
@@ -55,7 +64,7 @@
         {
           "id": "vibeguard-sidebar",
           "title": "VibeGuard",
-          "icon": "assets/icon.png"
+          "icon": "assets/sidebar-icon.svg"
         }
       ]
     },
@@ -64,6 +73,22 @@
         {
           "id": "vibeguard.cockpit",
           "name": "Cockpit"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "vibeguard.refreshCockpit",
+          "when": "view == vibeguard.cockpit",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "vibeguard.copyFixPrompt",
+          "when": "view == vibeguard.cockpit && viewItem == vibeguardAlert",
+          "group": "inline"
         }
       ]
     },

@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 import type { DiagnosticFinding } from '../types';
 
-interface StoredDiagnosticEntry {
+export interface StoredDiagnosticEntry {
+  uri: vscode.Uri;
   diagnostic: vscode.Diagnostic;
   finding: DiagnosticFinding;
 }
@@ -13,6 +14,9 @@ interface StoredDiagnosticEntry {
 export class DiagnosticsController implements vscode.HoverProvider, vscode.Disposable {
   private readonly collection: vscode.DiagnosticCollection;
   private readonly entriesByUri = new Map<string, StoredDiagnosticEntry[]>();
+  private readonly changeEmitter = new vscode.EventEmitter<void>();
+
+  public readonly onDidChangeDiagnostics = this.changeEmitter.event;
 
   public constructor() {
     this.collection = vscode.languages.createDiagnosticCollection('vibeguard');
@@ -40,7 +44,7 @@ export class DiagnosticsController implements vscode.HoverProvider, vscode.Dispo
       diagnostic.source = 'VibeGuard';
       diagnostic.code = finding.ruleId;
 
-      return { diagnostic, finding };
+      return { uri, diagnostic, finding };
     });
 
     const key = uri.toString();
@@ -54,6 +58,18 @@ export class DiagnosticsController implements vscode.HoverProvider, vscode.Dispo
         entries.map((e) => e.diagnostic),
       );
     }
+    this.changeEmitter.fire();
+  }
+
+  /**
+   * Returns all active diagnostics across open/scanned documents.
+   */
+  public getAllEntries(): StoredDiagnosticEntry[] {
+    const all: StoredDiagnosticEntry[] = [];
+    for (const list of this.entriesByUri.values()) {
+      all.push(...list);
+    }
+    return all;
   }
 
   /**
@@ -111,5 +127,6 @@ export class DiagnosticsController implements vscode.HoverProvider, vscode.Dispo
   public dispose(): void {
     this.entriesByUri.clear();
     this.collection.dispose();
+    this.changeEmitter.dispose();
   }
 }
