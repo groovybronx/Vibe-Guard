@@ -1,0 +1,136 @@
+{
+  "name": "vibeguard-antigravity",
+  "displayName": "VibeGuard",
+  "description": "Garde-fou actif pour vibecoders : filet de sécurité Git, Blast Radius et radar sécurité/coûts 100 % local.",
+  "version": "0.1.0",
+  "publisher": "groovybronx",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Linters",
+    "SCM Providers",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "vibeguard.createSnapshot",
+        "title": "VibeGuard: Créer un snapshot Git",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "vibeguard.rollbackSnapshot",
+        "title": "VibeGuard: Rollback vers le dernier snapshot",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "vibeguard.scanWorkspace",
+        "title": "VibeGuard: Scanner le fichier actif",
+        "icon": "$(search)"
+      },
+      {
+        "command": "vibeguard.copyFixPrompt",
+        "title": "VibeGuard: Copier le prompt de correction"
+      },
+      {
+        "command": "vibeguard.refreshCockpit",
+        "title": "VibeGuard: Actualiser le Cockpit",
+        "icon": "$(refresh)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "vibeguard-sidebar",
+          "title": "VibeGuard",
+          "icon": "assets/icon.png"
+        }
+      ]
+    },
+    "views": {
+      "vibeguard-sidebar": [
+        {
+          "id": "vibeguard.cockpit",
+          "name": "Cockpit"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "VibeGuard",
+      "properties": {
+        "vibeguard.blastRadius.warnFiles": {
+          "type": "number",
+          "default": 5,
+          "description": "Nombre de fichiers modifiés avant passage en avertissement (jaune)."
+        },
+        "vibeguard.blastRadius.criticalFiles": {
+          "type": "number",
+          "default": 10,
+          "description": "Nombre de fichiers modifiés avant passage en alerte critique (rouge)."
+        },
+        "vibeguard.blastRadius.warnDeletedLines": {
+          "type": "number",
+          "default": 250,
+          "description": "Nombre de lignes supprimées avant passage en avertissement (jaune)."
+        },
+        "vibeguard.blastRadius.criticalDeletedLines": {
+          "type": "number",
+          "default": 500,
+          "description": "Nombre de lignes supprimées avant passage en alerte critique (rouge)."
+        },
+        "vibeguard.sensitivePaths": {
+          "type": "array",
+          "default": [
+            "**/.env*",
+            "**/auth/**",
+            "**/migrations/**",
+            "**/prisma/schema.prisma",
+            "**/drizzle/**",
+            "package.json"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Patterns glob des fichiers sensibles surveillés en temps réel."
+        },
+        "vibeguard.radar.debounceMs": {
+          "type": "number",
+          "default": 300,
+          "description": "Délai (ms) avant relance de l'analyse locale."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
+    "watch": "npm run build -- --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint src --ext .ts",
+    "format": "prettier --write \"src/**/*.ts\" \"fixtures/**/*.{ts,tsx}\"",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.26.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "@typescript-eslint/eslint-plugin": "^8.0.0",
+    "@typescript-eslint/parser": "^8.0.0",
+    "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.24.0",
+    "eslint": "^9.0.0",
+    "prettier": "^3.4.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
