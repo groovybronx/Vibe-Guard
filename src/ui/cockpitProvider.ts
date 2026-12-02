@@ -14,7 +14,10 @@ export const PREFLIGHT_STATE_KEY = 'vibeguard.preflight.manualState';
 
 export interface CockpitStateSnapshot {
   isGitRepo: boolean;
+  hasRemoteOrigin: boolean;
   hasLaunchConfig: boolean;
+  hasGithubWorkflow: boolean;
+  hasDetectableCiScripts: boolean;
   latestSnapshot: SnapshotMeta | null;
   blastRadius: BlastRadiusReport | null;
   diagnosticEntries: StoredDiagnosticEntry[];
@@ -215,6 +218,28 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
         tooltip: t('cockpit.action.initDebug.tooltip'),
         icon: 'debug-alt',
         command: 'vibeguard.initDebugConfig',
+      });
+    }
+    if (state.isGitRepo && !state.hasRemoteOrigin) {
+      setupNodes.push({
+        kind: 'action',
+        id: 'init-github-repo',
+        label: t('cockpit.action.initGithubRepo'),
+        description: t('cockpit.action.initGithubRepo.desc'),
+        tooltip: t('cockpit.action.initGithubRepo.tooltip'),
+        icon: 'github',
+        command: 'vibeguard.initGithubRepo',
+      });
+    }
+    if (state.isGitRepo && !state.hasGithubWorkflow && state.hasDetectableCiScripts) {
+      setupNodes.push({
+        kind: 'action',
+        id: 'init-github-workflow',
+        label: t('cockpit.action.initGithubWorkflow'),
+        description: t('cockpit.action.initGithubWorkflow.desc'),
+        tooltip: t('cockpit.action.initGithubWorkflow.tooltip'),
+        icon: 'play-circle',
+        command: 'vibeguard.initGithubWorkflow',
       });
     }
 

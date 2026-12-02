@@ -1,7 +1,7 @@
 # PRD — VibeGuard (nom de code)
 
 **Type :** Extension / Plugin pour l'IDE Antigravity
-**Version :** 1.2 (v0.3.0)
+**Version :** 1.3 (v0.4.0)
 **Cible :** Vibecoders, créateurs _solo-builders_, profils produit/design et développeurs juniors qui construisent des applications principalement via des agents IA.
 
 ---
@@ -67,12 +67,12 @@ Point d'entrée unique dans la barre latérale d'Antigravity.
 - [x] **V1.2 — Setup Guard _(Livré en V1.2)_ :** (boutons contextuels qui disparaissent une fois configurés) :
   - [x] Bouton **« Protéger `.env` dans `.gitignore` »** en 1 clic (affiché uniquement si `.env*` n'est pas encore ignoré).
   - [x] Générateur **`.vscode/launch.json`** en 1 clic par stack (Next.js, Vite, Node.js, Python, Extension VS Code/Antigravity) accompagné d'un mini-guide intégré (poser un breakpoint, inspecter les variables, avancer pas à pas).
-- [ ] **V1.3 — GitHub Guard :**
-  - **Init Repo GitHub en 1 clic (Privé / Public) :**
+- [x] **V1.3 — GitHub Guard _(Livré en V1.3)_ :**
+  - [x] **Init Repo GitHub en 1 clic (Privé / Public) :**
     - _Déclenchement contextuel (Setup Guard) :_ N'apparaît dans le Cockpit que si `.git` existe et qu'aucun `remote origin` n'est configuré.
     - _Garde-fou avant push Public :_ Si l'utilisateur choisit un dépôt public, exécute d'abord les contrôles _Pre-flight_ (`.env` dans `.gitignore` + 0 secret critique détecté par le Radar) et bloque le premier `git push` avec une alerte claire en cas de risque.
     - _Implémentation :_ Via GitHub CLI (`gh repo create`) si disponible et authentifié, ou via l'API d'authentification GitHub intégrée à l'IDE.
-  - Générateur de workflow CI GitHub Actions adapté aux scripts détectés dans `package.json`.
+  - [x] Générateur de workflow CI GitHub Actions adapté aux scripts détectés dans `package.json`.
 - [ ] **V2 — Packager de debug chirurgical :** Capture automatique des erreurs terminal + dernier diff Git pour générer un prompt de débogage structuré (_Hypothèse → Cause → Correctif minimal_).
 - [ ] **V2 — Carte d'architecture vivante (Webview) :** Graphe interactif distinguant visuellement Frontend, Backend, Base de données et API externes.
 - [ ] **V2 — Synchronisation `AGENTS.md` :** Génération et mise à jour automatique des règles de projet pour l'agent IA à partir des erreurs récurrentes rencontrées par l'utilisateur.

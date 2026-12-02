@@ -1,4 +1,7 @@
+import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 import { getConfig, IGNORED_DIRECTORIES, onConfigChange } from './config';
 import { analyzeBlastRadius, isIgnoredPath } from './git/blastRadius';
@@ -9,12 +12,30 @@ import { analyzeDocument, isSupportedRadarFile } from './radar/analyzer';
 import { buildFixPrompt } from './radar/promptBuilder';
 import { detectWorkspaceStack, hasLaunchConfig, writeLaunchConfig } from './setup/debugConfig';
 import { protectEnvInGitignore } from './setup/envGuard';
+import {
+  countWorkspaceCriticalSecrets,
+  evaluatePublicPushSafety,
+  isValidRepoSlug,
+  normalizeRepoSlug,
+  selectGithubCreationStrategy,
+} from './setup/githubGuard';
+import {
+  getWorkspaceCiScripts,
+  hasGithubWorkflow,
+  writeGithubCiWorkflow,
+} from './setup/githubWorkflow';
 import type { SnapshotMeta, VibeGuardConfig } from './types';
 import { VibeGuardCodeActionProvider } from './ui/codeActions';
 import { type CockpitNode, CockpitProvider, PREFLIGHT_STATE_KEY } from './ui/cockpitProvider';
 import { DiagnosticsController } from './ui/diagnostics';
-import { type PreflightStateMap, toggleManualPreflightState } from './ui/preflight';
+import {
+  isEnvIgnoredInGitignore,
+  type PreflightStateMap,
+  toggleManualPreflightState,
+} from './ui/preflight';
 import { StatusBarController } from './ui/statusBar';
+
+const execFileAsync = promisify(execFile);
 
 let outputChannel: vscode.OutputChannel | undefined;
 
@@ -76,28 +97,37 @@ export function activate(context: vscode.ExtensionContext): void {
   let radarDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
   const cockpitProvider = new CockpitProvider(workspaceRoot, context.workspaceState, async () => {
-    const [isGitRepo, launchExists] = await Promise.all([
+    const [isGitRepo, launchExists, workflowExists, ciScripts] = await Promise.all([
       gitClient.isRepository(),
       hasLaunchConfig(workspaceRoot),
+      hasGithubWorkflow(workspaceRoot),
+      getWorkspaceCiScripts(workspaceRoot),
     ]);
     if (!isGitRepo) {
       return {
         isGitRepo: false,
+        hasRemoteOrigin: false,
         hasLaunchConfig: launchExists,
+        hasGithubWorkflow: workflowExists,
+        hasDetectableCiScripts: ciScripts.length > 0,
         latestSnapshot: null,
         blastRadius: null,
         diagnosticEntries: diagnosticsController.getAllEntries(),
       };
     }
 
-    const [snapshots, blastRadius] = await Promise.all([
+    const [snapshots, blastRadius, remoteExists] = await Promise.all([
       snapshotManager.listSnapshots(),
       analyzeBlastRadius(gitClient, currentConfig),
+      gitClient.hasRemoteOrigin(),
     ]);
 
     return {
       isGitRepo: true,
+      hasRemoteOrigin: remoteExists,
       hasLaunchConfig: launchExists,
+      hasGithubWorkflow: workflowExists,
+      hasDetectableCiScripts: ciScripts.length > 0,
       latestSnapshot: snapshots[0] ?? null,
       blastRadius,
       diagnosticEntries: diagnosticsController.getAllEntries(),
@@ -421,6 +451,219 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showErrorMessage(
           t('notify.debugConfig.failed', { error: String(error) }),
         );
+      }
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vibeguard.initGithubRepo', async () => {
+      try {
+        const isRepo = await gitClient.isRepository();
+        if (!isRepo) {
+          void vscode.window.showWarningMessage(t('github.repo.needGit'));
+          return;
+        }
+        const hasCommits = await gitClient.hasCommits();
+        if (!hasCommits) {
+          void vscode.window.showWarningMessage(t('github.repo.needCommit'));
+          return;
+        }
+        if (await gitClient.hasRemoteOrigin()) {
+          void vscode.window.showInformationMessage(t('github.repo.alreadyHasOrigin'));
+          return;
+        }
+
+        const defaultSlug = normalizeRepoSlug(path.basename(workspaceRoot));
+        const repoName = await vscode.window.showInputBox({
+          prompt: t('github.repo.namePrompt'),
+          value: defaultSlug,
+          validateInput: (val) =>
+            isValidRepoSlug(val.trim()) ? undefined : t('github.repo.nameInvalid'),
+        });
+        if (!repoName) {
+          return;
+        }
+        const slug = repoName.trim();
+
+        const visibilityPick = await vscode.window.showQuickPick(
+          [
+            {
+              label: t('github.repo.visibilityPrivate'),
+              description: t('github.repo.visibilityPrivateDesc'),
+              isPrivate: true,
+            },
+            {
+              label: t('github.repo.visibilityPublic'),
+              description: t('github.repo.visibilityPublicDesc'),
+              isPrivate: false,
+            },
+          ],
+          { placeHolder: t('github.repo.visibilityPlaceholder') },
+        );
+        if (!visibilityPick) {
+          return;
+        }
+
+        // Public-push secret guard
+        if (!visibilityPick.isPrivate) {
+          let gitignoreContent = '';
+          try {
+            gitignoreContent = await readFile(path.join(workspaceRoot, '.gitignore'), 'utf8');
+          } catch {
+            gitignoreContent = '';
+          }
+          const envIgnored = isEnvIgnoredInGitignore(gitignoreContent);
+          const criticalSecretsCount = await countWorkspaceCriticalSecrets(workspaceRoot);
+          const safety = evaluatePublicPushSafety({ envIgnored, criticalSecretsCount });
+
+          if (!safety.allowed) {
+            const protectBtn = !envIgnored ? t('cockpit.preflight.protectEnvAction') : undefined;
+            const modalActions = protectBtn ? [protectBtn] : [];
+            const chosen = await vscode.window.showErrorMessage(
+              t('github.repo.publicBlocked'),
+              {
+                modal: true,
+                detail: safety.reasons.map((r) => `• ${r}`).join('\n'),
+              },
+              ...modalActions,
+            );
+            if (protectBtn && chosen === protectBtn) {
+              await vscode.commands.executeCommand('vibeguard.protectEnv');
+            }
+            return;
+          }
+        }
+
+        const visibilityLabel = visibilityPick.isPrivate
+          ? t('github.repo.visibilityPrivate')
+          : t('github.repo.visibilityPublic');
+        const confirmBtn = t('github.repo.confirmNetworkButton');
+        const confirmed = await vscode.window.showInformationMessage(
+          t('github.repo.confirmNetwork', { visibility: visibilityLabel, name: slug }),
+          { modal: true },
+          confirmBtn,
+        );
+        if (confirmed !== confirmBtn) {
+          return;
+        }
+
+        let ghAuthenticated = false;
+        try {
+          await execFileAsync('gh', ['auth', 'status'], { cwd: workspaceRoot, timeout: 10_000 });
+          ghAuthenticated = true;
+        } catch {
+          ghAuthenticated = false;
+        }
+
+        let ideSession: vscode.AuthenticationSession | undefined;
+        if (!ghAuthenticated) {
+          try {
+            ideSession = await vscode.authentication.getSession('github', ['repo'], {
+              createIfNone: true,
+            });
+          } catch {
+            ideSession = undefined;
+          }
+        }
+
+        const strategy = selectGithubCreationStrategy(ghAuthenticated, Boolean(ideSession));
+        if (strategy === 'none') {
+          void vscode.window.showErrorMessage(t('github.repo.noAuth'));
+          return;
+        }
+
+        let repoUrl = '';
+        if (strategy === 'gh-cli') {
+          const visibilityFlag = visibilityPick.isPrivate ? '--private' : '--public';
+          const { stdout } = await execFileAsync(
+            'gh',
+            ['repo', 'create', slug, visibilityFlag, '--source=.', '--remote=origin', '--push'],
+            { cwd: workspaceRoot, timeout: 30_000 },
+          );
+          const urlMatch = /https:\/\/github\.com\/[^\s]+/.exec(stdout);
+          repoUrl = urlMatch ? urlMatch[0] : `https://github.com/${slug}`;
+        } else if (ideSession) {
+          const response = await fetch('https://api.github.com/user/repos', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${ideSession.accessToken}`,
+              Accept: 'application/vnd.github+json',
+              'Content-Type': 'application/json',
+              'User-Agent': 'VibeGuard-Extension',
+            },
+            body: JSON.stringify({
+              name: slug,
+              private: visibilityPick.isPrivate,
+            }),
+          });
+
+          if (!response.ok) {
+            const errBody = await response.text();
+            throw new Error(`GitHub API ${response.status}: ${errBody}`);
+          }
+
+          const payload = (await response.json()) as { clone_url?: string; html_url?: string };
+          if (!payload.clone_url) {
+            throw new Error('Missing clone_url in GitHub API response.');
+          }
+          const pushRes = await gitClient.addRemoteAndPush(payload.clone_url, 'main');
+          if (!pushRes.ok) {
+            throw new Error(pushRes.stderr || pushRes.errorMessage || 'git push failed');
+          }
+          repoUrl = payload.html_url ?? payload.clone_url;
+        }
+
+        cockpitProvider.refresh();
+        const openBtn = t('github.repo.openUrl');
+        const action = await vscode.window.showInformationMessage(
+          t('github.repo.created', { url: repoUrl }),
+          openBtn,
+        );
+        if (action === openBtn && repoUrl.startsWith('https://')) {
+          await vscode.env.openExternal(vscode.Uri.parse(repoUrl));
+        }
+      } catch (error: unknown) {
+        void vscode.window.showErrorMessage(t('github.repo.failed', { error: String(error) }));
+      }
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vibeguard.initGithubWorkflow', async () => {
+      try {
+        let result = await writeGithubCiWorkflow(workspaceRoot, false);
+        if (result.alreadyExists) {
+          const confirmBtn = t('github.workflow.overwriteButton');
+          const choice = await vscode.window.showWarningMessage(
+            t('github.workflow.overwriteConfirm'),
+            { modal: true },
+            confirmBtn,
+          );
+          if (choice !== confirmBtn) {
+            return;
+          }
+          result = await writeGithubCiWorkflow(workspaceRoot, true);
+        }
+
+        if (result.noScriptsDetected) {
+          void vscode.window.showInformationMessage(t('github.workflow.noScripts'));
+          return;
+        }
+        if (!result.written) {
+          return;
+        }
+
+        cockpitProvider.refresh();
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(result.filePath));
+        await vscode.window.showTextDocument(doc);
+        void vscode.window.showInformationMessage(
+          t('github.workflow.created', {
+            pm: result.packageManager,
+            scripts: result.scripts.join(', '),
+          }),
+        );
+      } catch (error: unknown) {
+        void vscode.window.showErrorMessage(t('github.workflow.failed', { error: String(error) }));
       }
     }),
   );

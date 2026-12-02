@@ -200,6 +200,46 @@ export const enMessages = {
     'VibeGuard: .vscode/launch.json created ({stack}). 1. Set a red breakpoint left of a line · 2. Press F5 · 3. Inspect variables.',
   'notify.debugConfig.startButton': 'Start Debug (F5)',
   'notify.debugConfig.failed': 'VibeGuard: failed to create launch.json ({error}).',
+
+  // GitHub Guard (V1.3)
+  'cockpit.action.initGithubRepo': 'Connect / Create GitHub repo (1 click)',
+  'cockpit.action.initGithubRepo.desc': 'Private / Public + secret guard',
+  'cockpit.action.initGithubRepo.tooltip':
+    'Creates a GitHub repository, verifies public-push safety, and pushes main.',
+  'cockpit.action.initGithubWorkflow': 'Generate GitHub Actions CI (1 click)',
+  'cockpit.action.initGithubWorkflow.desc': 'Generates .github/workflows/ci.yml',
+  'cockpit.action.initGithubWorkflow.tooltip':
+    'Generates a CI workflow matching the scripts detected in package.json.',
+  'github.safety.envNotIgnored': '.env is not excluded in .gitignore.',
+  'github.safety.criticalSecrets': '{count} critical secret(s) detected by VibeGuard Radar.',
+  'github.repo.needGit': 'VibeGuard: initialize a Git repository first.',
+  'github.repo.needCommit': 'VibeGuard: create at least one commit before pushing to GitHub.',
+  'github.repo.alreadyHasOrigin': 'VibeGuard: remote origin is already configured.',
+  'github.repo.namePrompt': 'GitHub repository name',
+  'github.repo.nameInvalid': 'Invalid repository name (letters, numbers, ., _, - only).',
+  'github.repo.visibilityPlaceholder': 'Choose repository visibility',
+  'github.repo.visibilityPrivate': 'Private (recommended)',
+  'github.repo.visibilityPrivateDesc': 'Only you and your collaborators can see this repository',
+  'github.repo.visibilityPublic': 'Public',
+  'github.repo.visibilityPublicDesc':
+    'Visible to everyone (runs pre-flight secret check before pushing)',
+  'github.repo.publicBlocked':
+    'VibeGuard blocked public GitHub creation/push to prevent secret leaks:',
+  'github.repo.confirmNetwork':
+    'Create {visibility} GitHub repository "{name}" and push branch main?',
+  'github.repo.confirmNetworkButton': 'Create & Push',
+  'github.repo.noAuth':
+    'VibeGuard: no GitHub authentication found. Run `gh auth login` or sign in to GitHub in your IDE.',
+  'github.repo.created': 'VibeGuard: GitHub repository created and pushed ({url}).',
+  'github.repo.openUrl': 'Open on GitHub',
+  'github.repo.failed': 'VibeGuard: GitHub repository creation failed ({error}).',
+  'github.workflow.noScripts':
+    'VibeGuard: no CI scripts (typecheck, lint, test, build) found in package.json.',
+  'github.workflow.overwriteConfirm':
+    '.github/workflows/ci.yml already exists. Replace it with the detected scripts?',
+  'github.workflow.overwriteButton': 'Replace ci.yml',
+  'github.workflow.created': 'VibeGuard: .github/workflows/ci.yml created ({pm}: {scripts}).',
+  'github.workflow.failed': 'VibeGuard: failed to generate CI workflow ({error}).',
 } as const;
 
 export type MessageKey = keyof typeof enMessages;

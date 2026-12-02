@@ -208,4 +208,44 @@ export const frMessages: Messages = {
     'VibeGuard : .vscode/launch.json créé ({stack}). 1. Posez un point rouge à gauche d’une ligne · 2. Appuyez sur F5 · 3. Inspectez vos variables.',
   'notify.debugConfig.startButton': 'Lancer le debug (F5)',
   'notify.debugConfig.failed': 'VibeGuard : échec de création de launch.json ({error}).',
+
+  // GitHub Guard (V1.3)
+  'cockpit.action.initGithubRepo': 'Connecter / Créer un repo GitHub (1 clic)',
+  'cockpit.action.initGithubRepo.desc': 'Privé / Public + garde-fou secrets',
+  'cockpit.action.initGithubRepo.tooltip':
+    'Crée un dépôt GitHub, vérifie la sécurité avant push public et pousse main.',
+  'cockpit.action.initGithubWorkflow': 'Générer une CI GitHub Actions (1 clic)',
+  'cockpit.action.initGithubWorkflow.desc': 'Génère .github/workflows/ci.yml',
+  'cockpit.action.initGithubWorkflow.tooltip':
+    'Génère un workflow CI adapté aux scripts détectés dans package.json.',
+  'github.safety.envNotIgnored': '.env n’est pas exclu dans .gitignore.',
+  'github.safety.criticalSecrets': '{count} secret(s) critique(s) détecté(s) par VibeGuard Radar.',
+  'github.repo.needGit': 'VibeGuard : initialisez d’abord un dépôt Git.',
+  'github.repo.needCommit': 'VibeGuard : créez au moins un commit avant de pousser sur GitHub.',
+  'github.repo.alreadyHasOrigin': 'VibeGuard : le remote origin est déjà configuré.',
+  'github.repo.namePrompt': 'Nom du dépôt GitHub',
+  'github.repo.nameInvalid': 'Nom de dépôt invalide (lettres, chiffres, ., _, - uniquement).',
+  'github.repo.visibilityPlaceholder': 'Choisissez la visibilité du dépôt',
+  'github.repo.visibilityPrivate': 'Privé (recommandé)',
+  'github.repo.visibilityPrivateDesc': 'Visible uniquement par vous et vos collaborateurs',
+  'github.repo.visibilityPublic': 'Public',
+  'github.repo.visibilityPublicDesc':
+    'Visible par tous (vérifie .gitignore et les secrets avant le push)',
+  'github.repo.publicBlocked':
+    'VibeGuard a bloqué la création/le push public pour éviter toute fuite de secret :',
+  'github.repo.confirmNetwork':
+    'Créer le dépôt GitHub {visibility} « {name} » et pousser la branche main ?',
+  'github.repo.confirmNetworkButton': 'Créer & Pousser',
+  'github.repo.noAuth':
+    'VibeGuard : aucune session GitHub trouvée. Exécutez `gh auth login` ou connectez-vous à GitHub dans l’IDE.',
+  'github.repo.created': 'VibeGuard : dépôt GitHub créé et poussé ({url}).',
+  'github.repo.openUrl': 'Ouvrir sur GitHub',
+  'github.repo.failed': 'VibeGuard : échec de création du dépôt GitHub ({error}).',
+  'github.workflow.noScripts':
+    'VibeGuard : aucun script CI (typecheck, lint, test, build) trouvé dans package.json.',
+  'github.workflow.overwriteConfirm':
+    '.github/workflows/ci.yml existe déjà. Le remplacer selon les scripts détectés ?',
+  'github.workflow.overwriteButton': 'Remplacer ci.yml',
+  'github.workflow.created': 'VibeGuard : .github/workflows/ci.yml créé ({pm} : {scripts}).',
+  'github.workflow.failed': 'VibeGuard : échec de génération du workflow CI ({error}).',
 };

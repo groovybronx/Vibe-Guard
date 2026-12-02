@@ -9,6 +9,8 @@
   "command.togglePreflightItem.title": "VibeGuard: Toggle Pre-flight item",
   "command.protectEnv.title": "VibeGuard: Protect .env in .gitignore",
   "command.initDebugConfig.title": "VibeGuard: Configure F5 Debug (launch.json)",
+  "command.initGithubRepo.title": "VibeGuard: Create GitHub repository (1 click)",
+  "command.initGithubWorkflow.title": "VibeGuard: Generate GitHub Actions CI workflow",
   "viewContainer.title": "VibeGuard",
   "view.cockpit.name": "Cockpit",
   "config.title": "VibeGuard",

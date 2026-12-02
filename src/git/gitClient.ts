@@ -178,6 +178,28 @@ export class GitClient {
   }
 
   /**
+   * Checks whether `origin` remote is already configured.
+   */
+  public async hasRemoteOrigin(): Promise<boolean> {
+    const result = await this.run(['remote', 'get-url', 'origin']);
+    return result.ok && result.stdout.trim().length > 0;
+  }
+
+  /**
+   * Adds `origin` (if absent) and pushes the target branch with upstream tracking.
+   */
+  public async addRemoteAndPush(remoteUrl: string, branch = 'main'): Promise<GitCommandResult> {
+    const hasOrigin = await this.hasRemoteOrigin();
+    if (!hasOrigin) {
+      const addResult = await this.run(['remote', 'add', 'origin', remoteUrl]);
+      if (!addResult.ok) {
+        return addResult;
+      }
+    }
+    return this.run(['push', '-u', 'origin', branch]);
+  }
+
+  /**
    * Returns modified/untracked file paths from `git status --porcelain`.
    */
   public async getDirtyFiles(): Promise<string[]> {
