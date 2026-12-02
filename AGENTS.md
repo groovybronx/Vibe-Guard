@@ -16,7 +16,7 @@ Tu collabores au développement de **VibeGuard**, une extension Antigravity con�
 
 ## 3. Contraintes techniques non négociables
 
-- **Confidentialité absolue :** Aucun appel réseau sortant, aucune télémétrie, aucun appel API LLM dans le code de l'extension.
+- **Confidentialité absolue :** L'interdiction d'appels réseau sortants, de télémétrie et d'appels API LLM s'applique strictement à l'analyse de code, au Radar et aux traitements en arrière-plan (0 envoi de code, 0 appel LLM). Les actions GitHub explicitement déclenchées par l'utilisateur (ex. création de dépôt en V1.3) sont autorisées après confirmation.
 - **Performance :** Aucune opération synchrone lourde sur le thread principal de l'extension. Toujours ignorer `node_modules`, `.git`, `dist`, `.next`, `build`, `coverage`.
 - **Sécurité Git :**
   - Les snapshots automatiques ne doivent jamais polluer l'historique de commits principal (`main`/`HEAD`) de l'utilisateur. Utiliser un mécanisme isolé (`git stash create` + ref dédiée `refs/vibeguard/...` ou stash tagué clairement).
@@ -44,4 +44,4 @@ Les prompts générés par le Quick Fix doivent toujours :
 
 1. Citer uniquement le fichier et la plage de lignes concernée.
 2. Expliquer la faille détectée en 1 phrase.
-3. Imposer la contrainte : *« Propose le correctif minimal nécessaire sans refactoriser le reste du fichier ni modifier d'autres fonctionnalités. »*
+3. Imposer la contrainte : _« Propose le correctif minimal nécessaire sans refactoriser le reste du fichier ni modifier d'autres fonctionnalités. »_

@@ -61,13 +61,21 @@ Point d'entrée unique dans la barre latérale d'Antigravity.
 
 ---
 
-## 4. Hors périmètre V1 (Feuille de route V2)
+## 4. Hors périmètre V1 (Feuille de route V1.x & V2)
 
-- **Internationalisation (EN / FR) :** Ajout d'un réglage `vibeguard.language` (`auto`, `en`, `fr`) avec dictionnaires locaux (`src/i18n/`) pour traduire les diagnostics Radar, le Cockpit, les notifications et les prompts de correction, complété par `package.nls.json` / `package.nls.fr.json` pour les commandes et réglages.
-- **Configuration Debug en 1 clic (`launch.json`) :** Détection automatique de la stack du projet (Next.js, Vite, Node.js, Python, Extension VS Code/Antigravity) pour générer un fichier `.vscode/launch.json` prêt à l'emploi, accompagné d'un mini-guide intégré (poser un breakpoint, inspecter les variables, avancer pas à pas).
-- **Packager de debug chirurgical :** Capture automatique des erreurs terminal + dernier diff Git pour générer un prompt de débogage structuré (_Hypothèse → Cause → Correctif minimal_).
-- **Carte d'architecture vivante (Webview) :** Graphe interactif distinguant visuellement Frontend, Backend, Base de données et API externes.
-- **Synchronisation `AGENTS.md` :** Génération et mise à jour automatique des règles de projet pour l'agent IA à partir des erreurs récurrentes rencontrées par l'utilisateur.
+- **Internationalisation (EN / FR) _(Livré en V1.1)_ :** Réglage `vibeguard.language` (`auto`, `en`, `fr`) avec dictionnaires locaux (`src/i18n/`) pour traduire les diagnostics Radar, le Cockpit, les notifications et les prompts de correction, complété par `package.nls.json` / `package.nls.fr.json`.
+- **V1.2 — Setup Guard (boutons contextuels qui disparaissent une fois configurés) :**
+  - Bouton **« Protéger `.env` dans `.gitignore` »** en 1 clic (affiché uniquement si `.env*` n'est pas encore ignoré).
+  - Générateur **`.vscode/launch.json`** en 1 clic par stack (Next.js, Vite, Node.js, Python, Extension VS Code/Antigravity) accompagné d'un mini-guide intégré (poser un breakpoint, inspecter les variables, avancer pas à pas).
+- **V1.3 — GitHub Guard :**
+  - **Init Repo GitHub en 1 clic (Privé / Public) :**
+    - _Déclenchement contextuel (Setup Guard) :_ N'apparaît dans le Cockpit que si `.git` existe et qu'aucun `remote origin` n'est configuré.
+    - _Garde-fou avant push Public :_ Si l'utilisateur choisit un dépôt public, exécute d'abord les contrôles _Pre-flight_ (`.env` dans `.gitignore` + 0 secret critique détecté par le Radar) et bloque le premier `git push` avec une alerte claire en cas de risque.
+    - _Implémentation :_ Via GitHub CLI (`gh repo create`) si disponible et authentifié, ou via l'API d'authentification GitHub intégrée à l'IDE.
+  - Générateur de workflow CI GitHub Actions adapté aux scripts détectés dans `package.json`.
+- **V2 — Packager de debug chirurgical :** Capture automatique des erreurs terminal + dernier diff Git pour générer un prompt de débogage structuré (_Hypothèse → Cause → Correctif minimal_).
+- **V2 — Carte d'architecture vivante (Webview) :** Graphe interactif distinguant visuellement Frontend, Backend, Base de données et API externes.
+- **V2 — Synchronisation `AGENTS.md` :** Génération et mise à jour automatique des règles de projet pour l'agent IA à partir des erreurs récurrentes rencontrées par l'utilisateur.
 
 ---
 
