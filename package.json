@@ -21,6 +21,11 @@
   "contributes": {
     "commands": [
       {
+        "command": "vibeguard.initGit",
+        "title": "VibeGuard: Initialiser le dépôt Git",
+        "icon": "$(repo-create)"
+      },
+      {
         "command": "vibeguard.createSnapshot",
         "title": "VibeGuard: Créer un snapshot Git",
         "icon": "$(shield)"

@@ -1,0 +1,193 @@
+import { execFile } from 'node:child_process';
+import { access, writeFile } from 'node:fs/promises';
+import * as path from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+const GIT_TIMEOUT_MS = 15_000;
+const GIT_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
+
+export const DEFAULT_GITIGNORE_CONTENT = `# VibeGuard default .gitignore
+.env*
+node_modules/
+dist/
+.next/
+.DS_Store
+__pycache__/
+`;
+
+export interface GitCommandResult {
+  ok: boolean;
+  stdout: string;
+  stderr: string;
+  errorMessage?: string;
+}
+
+export interface InitRepositoryResult {
+  success: boolean;
+  createdGitignore: boolean;
+  committed: boolean;
+  errorMessage?: string;
+}
+
+/**
+ * Minimal, asynchronous Git CLI wrapper scoped to a workspace root.
+ * Uses `execFile` without a shell to prevent command injection and never throws unhandled errors.
+ */
+export class GitClient {
+  public readonly workspaceRoot: string;
+
+  public constructor(workspaceRoot: string) {
+    this.workspaceRoot = workspaceRoot;
+  }
+
+  /**
+   * Executes a git subcommand safely and returns a structured result.
+   */
+  public async run(args: readonly string[]): Promise<GitCommandResult> {
+    try {
+      const { stdout, stderr } = await execFileAsync('git', [...args], {
+        cwd: this.workspaceRoot,
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: GIT_MAX_BUFFER_BYTES,
+      });
+      return { ok: true, stdout, stderr };
+    } catch (error: unknown) {
+      const errObj = error as { stdout?: string; stderr?: string; message?: string };
+      return {
+        ok: false,
+        stdout: typeof errObj.stdout === 'string' ? errObj.stdout : '',
+        stderr: typeof errObj.stderr === 'string' ? errObj.stderr : '',
+        errorMessage:
+          typeof errObj.message === 'string' ? errObj.message : 'Unknown git execution error',
+      };
+    }
+  }
+
+  /**
+   * Checks whether `workspaceRoot` is inside a Git working tree.
+   */
+  public async isRepository(): Promise<boolean> {
+    const result = await this.run(['rev-parse', '--is-inside-work-tree']);
+    return result.ok && result.stdout.trim() === 'true';
+  }
+
+  /**
+   * Checks whether the repository has at least one commit on HEAD.
+   */
+  public async hasCommits(): Promise<boolean> {
+    const result = await this.run(['rev-parse', '--verify', 'HEAD']);
+    return result.ok;
+  }
+
+  /**
+   * Initializes a Git repository on branch `main`, generates a secure `.gitignore` if missing,
+   * and creates an initial commit so snapshots and Blast Radius work immediately.
+   */
+  public async initRepository(): Promise<InitRepositoryResult> {
+    let createdGitignore = false;
+    const gitignorePath = path.join(this.workspaceRoot, '.gitignore');
+
+    try {
+      await access(gitignorePath);
+    } catch {
+      try {
+        await writeFile(gitignorePath, DEFAULT_GITIGNORE_CONTENT, 'utf8');
+        createdGitignore = true;
+      } catch (writeError: unknown) {
+        return {
+          success: false,
+          createdGitignore: false,
+          committed: false,
+          errorMessage: `Impossible de créer .gitignore : ${String(writeError)}`,
+        };
+      }
+    }
+
+    const initResult = await this.run(['init', '-b', 'main']);
+    if (!initResult.ok) {
+      // Fallback for older Git versions without `-b`
+      const fallbackInit = await this.run(['init']);
+      if (!fallbackInit.ok) {
+        return {
+          success: false,
+          createdGitignore,
+          committed: false,
+          errorMessage: fallbackInit.stderr || fallbackInit.errorMessage || 'git init failed',
+        };
+      }
+      await this.run(['checkout', '-b', 'main']);
+    }
+
+    const addResult = await this.run(['add', '-A']);
+    if (!addResult.ok) {
+      return {
+        success: false,
+        createdGitignore,
+        committed: false,
+        errorMessage: addResult.stderr || addResult.errorMessage || 'git add failed',
+      };
+    }
+
+    const statusResult = await this.run(['status', '--porcelain']);
+    const hasFilesToCommit = statusResult.ok && statusResult.stdout.trim().length > 0;
+    const commitArgs = hasFilesToCommit
+      ? ['commit', '-m', 'chore: initial commit (VibeGuard)']
+      : ['commit', '--allow-empty', '-m', 'chore: initial commit (VibeGuard)'];
+
+    const commitResult = await this.run(commitArgs);
+    if (!commitResult.ok) {
+      return {
+        success: false,
+        createdGitignore,
+        committed: false,
+        errorMessage: commitResult.stderr || commitResult.errorMessage || 'git commit failed',
+      };
+    }
+
+    return {
+      success: true,
+      createdGitignore,
+      committed: true,
+    };
+  }
+
+  /**
+   * Returns `git diff HEAD --numstat` (or `git diff --numstat` when no HEAD exists yet).
+   */
+  public async getNumstatDiff(): Promise<string> {
+    const hasHead = await this.hasCommits();
+    const args = hasHead ? ['diff', 'HEAD', '--numstat'] : ['diff', '--numstat'];
+    const result = await this.run(args);
+    return result.ok ? result.stdout : '';
+  }
+
+  /**
+   * Returns untracked, non-ignored file paths relative to `workspaceRoot`.
+   */
+  public async getUntrackedFiles(): Promise<string[]> {
+    const result = await this.run(['ls-files', '--others', '--exclude-standard']);
+    if (!result.ok || result.stdout.trim().length === 0) {
+      return [];
+    }
+    return result.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+  }
+
+  /**
+   * Returns modified/untracked file paths from `git status --porcelain`.
+   */
+  public async getDirtyFiles(): Promise<string[]> {
+    const result = await this.run(['status', '--porcelain=v1', '-uall']);
+    if (!result.ok || result.stdout.trim().length === 0) {
+      return [];
+    }
+    return result.stdout
+      .split(/\r?\n/)
+      .filter((line) => line.length > 3)
+      .map((line) => line.slice(3).trim());
+  }
+}

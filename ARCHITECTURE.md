@@ -1,12 +1,14 @@
 # ARCHITECTURE — VibeGuard (Extension Antigravity)
 
 ## 1. Principes directeurs
+
 - **100 % local, 0 appel LLM :** Toute analyse (Git, sécurité, coûts) s'exécute en local. Aucun code source ni secret ne quitte la machine.
 - **Zéro friction sur l'IDE :** Toutes les opérations d'analyse sont asynchrones, déclenchées à la sauvegarde ou via debounce (300 ms). Budget d'exécution cible : moins de 150 ms par fichier.
 - **Séparation stricte des responsabilités :** Les modules `git/` et `radar/` ne doivent jamais dépendre directement des composants UI (`ui/`). Ils exposent des données typées et des événements consommés par l'interface.
 - **Sécurité Git non destructive :** Ne jamais exécuter de commande destructive (`git reset --hard`, `git clean -fd`) sans créer un snapshot de secours préalable et obtenir une confirmation explicite de l'utilisateur.
 
 ## 2. Stack technique
+
 - **Runtime :** Extension VS Code / Antigravity API (TypeScript strict).
 - **Bundler :** `esbuild` (build rapide et bundle `.vsix` léger).
 - **Analyse statique :**
@@ -44,19 +46,24 @@ src/
 ## 4. Flux de données
 
 ### A. Flux Filet Git & Blast Radius
+
+0. Au démarrage, `gitClient.ts` vérifie la présence d'un dépôt Git et expose `initRepository()`, appelé par `statusBar.ts` (ou le Cockpit) si le projet n'est pas encore versionné.
 1. `FileSystemWatcher` / événements Git détectent une modification dans le workspace.
 2. `blastRadius.ts` calcule le diff courant (excluant `node_modules`, `.git`, `dist`, `.next`, lockfiles) et vérifie la correspondance avec les patterns sensibles (`.env*`, `**/auth/**`, `**/migrations/**`, `package.json`, schémas DB).
 3. `statusBar.ts` met à jour la couleur/badge (Vert -> Jaune > 5 fichiers ou 250 lignes supprimées -> Rouge > 10 fichiers ou 500 lignes supprimées).
 4. Si un fichier sensible est touché, une notification non bloquante propose d'inspecter le diff ou de déclencher `snapshotManager.rollback()`.
 
 ### B. Flux Radar Sécurité & Coûts
+
 1. Événement `onDidSaveTextDocument` (et `onDidOpenTextDocument`) filtré par extensions supportées (`.ts`, `.tsx`, `.js`, `.jsx`, `.py`, `.env*`).
 2. `analyzer.ts` exécute les règles enregistrées dans `radar/rules/` et produit un tableau de `DiagnosticFinding` (`ruleId`, `severity`, `range`, `riskSummary`, `impactSummary`, `fixContext`).
 3. `ui/diagnostics.ts` publie les diagnostics dans l'éditeur.
 4. Sur déclenchement du Quick Fix (`ui/codeActions.ts`), `promptBuilder.ts` assemble un prompt structuré (fichier, ligne, extrait minimal, règle enfreinte, consigne de modification minimale) et le copie dans le presse-papiers.
 
 ## 5. Stratégie de test (`fixtures/`)
+
 Chaque règle du Radar doit posséder au moins :
+
 - 1 cas positif franc (doit déclencher l'alerte à la bonne ligne).
 - 1 cas limite / faux positif classique (ne doit **pas** déclencher l'alerte, ex. exemple dans un commentaire ou variable d'environnement vide).
 
