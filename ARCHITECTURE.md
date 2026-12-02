@@ -47,6 +47,10 @@ src/
 │   ├── envGuard.ts              # Protection .env / .env.* en 1 clic dans .gitignore
 │   ├── debugConfig.ts           # Détection de stack (5 stacks) et génération de .vscode/launch.json
 │   └── setup.test.ts            # Tests unitaires Vitest sur envGuard et debugConfig
+├── debug/
+│   ├── debugPackager.ts         # Moteur pur : nettoyage ANSI, masquage secrets, troncature et prompt structuré
+│   ├── debugPackager.test.ts    # Tests unitaires Vitest sur debugPackager (EN/FR, secrets, troncature)
+│   └── terminalMonitor.ts       # Capture locale en mémoire des commandes terminal en échec (Shell Integration)
 └── ui/
     ├── statusBar.ts             # Indicateur Blast Radius (vert/jaune/rouge) + accès rapide Snapshot/Rollback
     ├── diagnostics.ts           # Conversion des DiagnosticFinding en DiagnosticCollection native + hover pédagogique

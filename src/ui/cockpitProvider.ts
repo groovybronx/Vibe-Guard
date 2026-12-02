@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import type { TerminalFailure } from '../debug/terminalMonitor';
 import { getLocale, t } from '../i18n';
 import type { BlastRadiusReport, SnapshotMeta } from '../types';
 import type { StoredDiagnosticEntry } from './diagnostics';
@@ -21,6 +22,7 @@ export interface CockpitStateSnapshot {
   latestSnapshot: SnapshotMeta | null;
   blastRadius: BlastRadiusReport | null;
   diagnosticEntries: StoredDiagnosticEntry[];
+  lastTerminalFailure: TerminalFailure | null;
 }
 
 export type CockpitNode =
@@ -240,6 +242,23 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
         tooltip: t('cockpit.action.initGithubWorkflow.tooltip'),
         icon: 'play-circle',
         command: 'vibeguard.initGithubWorkflow',
+      });
+    }
+
+    if (state.lastTerminalFailure) {
+      const cmd = state.lastTerminalFailure.command;
+      const shortCmd = cmd.length > 36 ? `${cmd.slice(0, 33)}...` : cmd;
+      setupNodes.push({
+        kind: 'action',
+        id: 'package-debug-prompt',
+        label: t('cockpit.action.packageDebug'),
+        description: t('cockpit.action.packageDebug.desc', {
+          command: shortCmd,
+          exitCode: state.lastTerminalFailure.exitCode,
+        }),
+        tooltip: t('cockpit.action.packageDebug.tooltip'),
+        icon: 'bug',
+        command: 'vibeguard.packageDebugPrompt',
       });
     }
 

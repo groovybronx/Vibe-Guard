@@ -248,4 +248,24 @@ export const frMessages: Messages = {
   'github.workflow.overwriteButton': 'Remplacer ci.yml',
   'github.workflow.created': 'VibeGuard : .github/workflows/ci.yml créé ({pm} : {scripts}).',
   'github.workflow.failed': 'VibeGuard : échec de génération du workflow CI ({error}).',
-};
+
+  // Surgical Debug Packager (V2.0)
+  'debugPrompt.header': 'Contexte de debug chirurgical (généré localement par VibeGuard) :',
+  'debugPrompt.commandLine': 'Commande en échec : `{command}` (code de sortie {exitCode})',
+  'debugPrompt.errorHeader': "Extrait d'erreur nettoyé et anonymisé :",
+  'debugPrompt.modifiedFilesHeader': 'Fichiers modifiés :',
+  'debugPrompt.diffHeader': 'Extrait du diff Git récent :',
+  'debugPrompt.radarHeader': 'Alertes VibeGuard Radar actives sur les fichiers touchés :',
+  'debugPrompt.omittedLines': '... ({count} ligne(s) omise(s)) ...',
+  'debugPrompt.constraint':
+    'Réponds strictement en 3 étapes : 1. Hypothèse → 2. Cause racine → 3. Correctif minimal. Ne refactorise pas le reste du fichier et ne modifie pas d’autres fonctionnalités.',
+  'cockpit.action.packageDebug': 'Packager la dernière erreur terminal',
+  'cockpit.action.packageDebug.desc': '{command} (code {exitCode})',
+  'cockpit.action.packageDebug.tooltip':
+    'Génère un prompt de debug structuré et anonymisé à partir de la dernière commande terminal en échec et du diff Git récent.',
+  'notify.debugPackager.inputPrompt': 'Collez le message d’erreur ou la stack trace à packager',
+  'notify.debugPackager.inputPlaceholder': 'ex. TypeError: Cannot read properties of undefined...',
+  'notify.debugPackager.copied':
+    'VibeGuard : prompt de debug chirurgical copié dans le presse-papiers (secrets masqués).',
+  'notify.debugPackager.previewButton': 'Aperçu du prompt',
+} as const;

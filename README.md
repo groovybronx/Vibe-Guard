@@ -12,6 +12,7 @@
 - **Cockpit Sidebar & Pre-flight Checklist**: Unified TreeView showing project status, grouped Radar alerts, and an interactive automatic + manual pre-flight checklist.
 - **1-Click Setup Guard (`vibeguard.protectEnv`, `vibeguard.initDebugConfig`)**: Contextual Cockpit buttons (automatically hidden once configured) to add `.env` / `.env.*` to `.gitignore` and generate a stack-specific `.vscode/launch.json` with a 3-step F5 debug guide.
 - **1-Click GitHub Guard (`vibeguard.initGithubRepo`, `vibeguard.initGithubWorkflow`)**: Contextual Cockpit actions to create a Private/Public GitHub repository (with blocking secret/env leak checks before any public push) and generate a `.github/workflows/ci.yml` tailored to your `package.json` scripts.
+- **Surgical Debug Packager (`vibeguard.packageDebugPrompt`)**: Captures failed terminal commands via Shell Integration (or editor selection / quick input), strips ANSI codes, redacts secrets (`[REDACTED_BY_VIBEGUARD]`), attaches a bounded recent Git diff and active Radar alerts, and copies a structured 3-step debug prompt (_Hypothesis -> Root cause -> Minimal fix_) to the clipboard.
 - **EN / FR Localization (`vibeguard.language`)**: Automatic or manual switching (`auto`, `en`, `fr`) across the manifest, Cockpit, status bar, Radar diagnostics, and fix prompts.
 
 ## Privacy
