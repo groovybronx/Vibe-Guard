@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { t } from '../i18n';
 import type { DiagnosticFinding } from '../types';
 
 export interface StoredDiagnosticEntry {
@@ -109,7 +110,10 @@ export class DiagnosticsController implements vscode.HoverProvider, vscode.Dispo
     }
 
     const markdownBlocks = matching.map(({ finding }) => {
-      const badge = finding.severity === 'critical' ? 'Critique' : 'Avertissement';
+      const badge =
+        finding.severity === 'critical'
+          ? t('diagnostics.severity.critical')
+          : t('diagnostics.severity.warning');
       return [
         `**VibeGuard — ${badge}** (\`${finding.ruleId}\`)`,
         '',

@@ -1,8 +1,8 @@
 {
   "name": "vibeguard-antigravity",
   "displayName": "VibeGuard",
-  "description": "Garde-fou actif pour vibecoders : filet de sécurité Git, Blast Radius et radar sécurité/coûts 100 % local.",
-  "version": "0.1.0",
+  "description": "%extension.description%",
+  "version": "0.2.0",
   "publisher": "groovybronx",
   "license": "MIT",
   "repository": {
@@ -26,44 +26,44 @@
     "commands": [
       {
         "command": "vibeguard.initGit",
-        "title": "VibeGuard: Initialiser le dépôt Git",
+        "title": "%command.initGit.title%",
         "icon": "$(repo-create)"
       },
       {
         "command": "vibeguard.createSnapshot",
-        "title": "VibeGuard: Créer un snapshot Git",
+        "title": "%command.createSnapshot.title%",
         "icon": "$(shield)"
       },
       {
         "command": "vibeguard.rollbackSnapshot",
-        "title": "VibeGuard: Rollback vers le dernier snapshot",
+        "title": "%command.rollbackSnapshot.title%",
         "icon": "$(discard)"
       },
       {
         "command": "vibeguard.scanWorkspace",
-        "title": "VibeGuard: Scanner le fichier actif",
+        "title": "%command.scanWorkspace.title%",
         "icon": "$(search)"
       },
       {
         "command": "vibeguard.copyFixPrompt",
-        "title": "VibeGuard: Copier le prompt de correction",
+        "title": "%command.copyFixPrompt.title%",
         "icon": "$(copy)"
       },
       {
         "command": "vibeguard.refreshCockpit",
-        "title": "VibeGuard: Actualiser le Cockpit",
+        "title": "%command.refreshCockpit.title%",
         "icon": "$(refresh)"
       },
       {
         "command": "vibeguard.togglePreflightItem",
-        "title": "VibeGuard: Basculer un élément Pre-flight"
+        "title": "%command.togglePreflightItem.title%"
       }
     ],
     "viewsContainers": {
       "activitybar": [
         {
           "id": "vibeguard-sidebar",
-          "title": "VibeGuard",
+          "title": "%viewContainer.title%",
           "icon": "assets/sidebar-icon.svg"
         }
       ]
@@ -72,7 +72,7 @@
       "vibeguard-sidebar": [
         {
           "id": "vibeguard.cockpit",
-          "name": "Cockpit"
+          "name": "%view.cockpit.name%"
         }
       ]
     },
@@ -93,27 +93,37 @@
       ]
     },
     "configuration": {
-      "title": "VibeGuard",
+      "title": "%config.title%",
       "properties": {
+        "vibeguard.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "fr"
+          ],
+          "default": "auto",
+          "description": "%config.language.description%"
+        },
         "vibeguard.blastRadius.warnFiles": {
           "type": "number",
           "default": 5,
-          "description": "Nombre de fichiers modifiés avant passage en avertissement (jaune)."
+          "description": "%config.blastRadius.warnFiles.description%"
         },
         "vibeguard.blastRadius.criticalFiles": {
           "type": "number",
           "default": 10,
-          "description": "Nombre de fichiers modifiés avant passage en alerte critique (rouge)."
+          "description": "%config.blastRadius.criticalFiles.description%"
         },
         "vibeguard.blastRadius.warnDeletedLines": {
           "type": "number",
           "default": 250,
-          "description": "Nombre de lignes supprimées avant passage en avertissement (jaune)."
+          "description": "%config.blastRadius.warnDeletedLines.description%"
         },
         "vibeguard.blastRadius.criticalDeletedLines": {
           "type": "number",
           "default": 500,
-          "description": "Nombre de lignes supprimées avant passage en alerte critique (rouge)."
+          "description": "%config.blastRadius.criticalDeletedLines.description%"
         },
         "vibeguard.sensitivePaths": {
           "type": "array",
@@ -128,12 +138,12 @@
           "items": {
             "type": "string"
           },
-          "description": "Patterns glob des fichiers sensibles surveillés en temps réel."
+          "description": "%config.sensitivePaths.description%"
         },
         "vibeguard.radar.debounceMs": {
           "type": "number",
           "default": 300,
-          "description": "Délai (ms) avant relance de l'analyse locale."
+          "description": "%config.radar.debounceMs.description%"
         }
       }
     }

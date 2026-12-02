@@ -1,4 +1,5 @@
 import { parse } from '@babel/parser';
+import { t } from '../../i18n';
 import type { DiagnosticFinding, TextRange } from '../../types';
 import type { RadarRuleInput } from './secrets';
 
@@ -235,16 +236,13 @@ export function checkSecurity({ filePath, content }: RadarRuleInput): Diagnostic
         ruleId: 'security/permissive-cors',
         severity: 'critical',
         range,
-        riskSummary:
-          'Risque : La configuration CORS autorise toutes les origines (`*`) avec `credentials: true`.',
-        impactSummary:
-          'Impact : Un site malveillant tiers peut effectuer des requêtes authentifiées au nom de vos utilisateurs.',
+        riskSummary: t('radar.security.permissiveCors.risk'),
+        impactSummary: t('radar.security.permissiveCors.impact'),
         fixContext: {
           filePath,
           snippet: lines[range.start.line]?.trim() ?? 'cors({ origin: "*", credentials: true })',
-          ruleDescription: 'CORS ouvert (*) combiné à credentials: true.',
-          suggestedAction:
-            'Restreindre `origin` à une liste explicite ou à `process.env.ALLOWED_ORIGIN`.',
+          ruleDescription: t('radar.security.permissiveCors.ruleDesc'),
+          suggestedAction: t('radar.security.permissiveCors.action'),
         },
       });
       return;
@@ -268,18 +266,18 @@ export function checkSecurity({ filePath, content }: RadarRuleInput): Diagnostic
         const handler = args[1];
         if (!hasMiddleware && isAstNode(handler) && !containsAuthCheckInSubtree(handler, lines)) {
           const range = toTextRange(node.loc);
+          const method = propName.toUpperCase();
           findings.push({
             ruleId: 'security/unprotected-mutative-route',
             severity: 'critical',
             range,
-            riskSummary: `Risque : La route \`${propName.toUpperCase()}\` n’a aucun middleware ou contrôle d’authentification détecté.`,
-            impactSummary:
-              'Impact : N’importe quel visiteur anonyme peut modifier ou supprimer des données sur votre serveur.',
+            riskSummary: t('radar.security.unprotectedRoute.risk', { method }),
+            impactSummary: t('radar.security.unprotectedRoute.impact'),
             fixContext: {
               filePath,
               snippet: lines[range.start.line]?.trim() ?? `${objName}.${propName}(...)`,
-              ruleDescription: `Route mutative ${propName.toUpperCase()} sans vérification d'authentification.`,
-              suggestedAction: 'Ajouter un middleware d’authentification avant le handler.',
+              ruleDescription: t('radar.security.unprotectedRoute.ruleDesc', { method }),
+              suggestedAction: t('radar.security.unprotectedRoute.action'),
             },
           });
         }
@@ -294,15 +292,13 @@ export function checkSecurity({ filePath, content }: RadarRuleInput): Diagnostic
             ruleId: 'security/sensitive-console-log',
             severity: 'warning',
             range,
-            riskSummary:
-              'Risque : Un appel `console` journalise des données sensibles (mot de passe, token ou en-têtes).',
-            impactSummary:
-              'Impact : Ces secrets peuvent fuiter dans vos logs serveur ou la console navigateur en production.',
+            riskSummary: t('radar.security.sensitiveLog.risk'),
+            impactSummary: t('radar.security.sensitiveLog.impact'),
             fixContext: {
               filePath,
               snippet: lines[range.start.line]?.trim() ?? `console.${propName}(...)`,
-              ruleDescription: 'Journalisation de données sensibles dans console.*',
-              suggestedAction: 'Supprimer ce log ou masquer les champs sensibles avant affichage.',
+              ruleDescription: t('radar.security.sensitiveLog.ruleDesc'),
+              suggestedAction: t('radar.security.sensitiveLog.action'),
             },
           });
         }

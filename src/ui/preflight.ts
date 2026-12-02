@@ -1,6 +1,8 @@
+import { type MessageKey, t } from '../i18n';
+
 export interface ManualPreflightDefinition {
   id: string;
-  label: string;
+  labelKey: MessageKey;
 }
 
 export interface AutoPreflightItem {
@@ -21,19 +23,19 @@ export type PreflightStateMap = Record<string, boolean>;
 export const MANUAL_PREFLIGHT_ITEMS: readonly ManualPreflightDefinition[] = [
   {
     id: 'env-separated',
-    label: "Variables d'environnement séparées (dev / prod)",
+    labelKey: 'preflight.manual.envSeparated',
   },
   {
     id: 'api-spend-limits',
-    label: 'Limites de dépenses API configurées',
+    labelKey: 'preflight.manual.apiSpendLimits',
   },
   {
     id: 'empty-state-tests',
-    label: 'Tests sur état vide effectués',
+    labelKey: 'preflight.manual.emptyStateTests',
   },
   {
     id: 'db-backup-active',
-    label: 'Sauvegarde base de données active',
+    labelKey: 'preflight.manual.dbBackupActive',
   },
 ];
 
@@ -81,28 +83,24 @@ export function evaluateAutoPreflightChecks(input: AutoPreflightInput): AutoPref
   return [
     {
       id: 'git-initialized',
-      label: 'Dépôt Git initialisé',
+      label: t('preflight.auto.git.label'),
       passed: input.isGitRepo,
-      detail: input.isGitRepo
-        ? 'Dépôt Git actif'
-        : 'Initialisez Git pour activer les snapshots et le Blast Radius',
+      detail: input.isGitRepo ? t('preflight.auto.git.pass') : t('preflight.auto.git.fail'),
     },
     {
       id: 'env-in-gitignore',
-      label: '.env présent dans .gitignore',
+      label: t('preflight.auto.gitignore.label'),
       passed: envIgnored,
-      detail: envIgnored
-        ? 'Les fichiers .env sont exclus du suivi Git'
-        : 'Ajoutez .env* dans .gitignore pour éviter toute fuite',
+      detail: envIgnored ? t('preflight.auto.gitignore.pass') : t('preflight.auto.gitignore.fail'),
     },
     {
       id: 'no-critical-secrets',
-      label: 'Aucun secret critique détecté par le Radar',
+      label: t('preflight.auto.secrets.label'),
       passed: input.criticalSecretsCount === 0,
       detail:
         input.criticalSecretsCount === 0
-          ? 'Aucune clé ou fuite critique active'
-          : `${input.criticalSecretsCount} secret(s) critique(s) détecté(s)`,
+          ? t('preflight.auto.secrets.pass')
+          : t('preflight.auto.secrets.fail', { count: input.criticalSecretsCount }),
     },
   ];
 }
@@ -126,7 +124,7 @@ export function toggleManualPreflightState(
 export function buildManualPreflightItems(state: PreflightStateMap): ManualPreflightItem[] {
   return MANUAL_PREFLIGHT_ITEMS.map((def) => ({
     id: def.id,
-    label: def.label,
+    label: t(def.labelKey),
     checked: Boolean(state[def.id]),
   }));
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { DiagnosticFinding } from '../types';
 
 /**
@@ -9,19 +10,22 @@ import type { DiagnosticFinding } from '../types';
 export function buildFixPrompt(finding: DiagnosticFinding): string {
   const startLine = finding.range.start.line + 1;
   const endLine = finding.range.end.line + 1;
-  const lineRange = startLine === endLine ? `ligne ${startLine}` : `lignes ${startLine}-${endLine}`;
+  const lineRange =
+    startLine === endLine
+      ? t('prompt.lineSingle', { line: startLine })
+      : t('prompt.lineRange', { start: startLine, end: endLine });
 
-  const cleanRisk = finding.riskSummary.replace(/^Risque\s*:\s*/i, '').trim();
+  const cleanRisk = finding.riskSummary.replace(/^(?:Risque|Risk)\s*:\s*/i, '').trim();
 
   return [
-    `Fichier : \`${finding.fixContext.filePath}\` (${lineRange})`,
-    `Faille détectée (${finding.ruleId}) : ${cleanRisk}`,
+    t('prompt.file', { filePath: finding.fixContext.filePath, lineRange }),
+    t('prompt.flaw', { ruleId: finding.ruleId, risk: cleanRisk }),
     '',
-    'Extrait concerné :',
+    t('prompt.snippetHeader'),
     '```',
     finding.fixContext.snippet,
     '```',
     '',
-    'Propose le correctif minimal nécessaire sans refactoriser le reste du fichier ni modifier d’autres fonctionnalités.',
+    t('prompt.constraint'),
   ].join('\n');
 }

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { getLocale, t } from '../i18n';
 import type { BlastRadiusReport, SnapshotMeta } from '../types';
 import type { StoredDiagnosticEntry } from './diagnostics';
 import {
@@ -52,7 +53,7 @@ export type CockpitNode =
 
 /**
  * TreeDataProvider for the VibeGuard Cockpit sidebar (`vibeguard.cockpit`).
- * Displays 3 collapsible sections: État du projet, Alertes Radar, and Checklist Pre-flight.
+ * Displays 3 collapsible sections: Project Status, Radar Alerts, and Pre-flight Checklist.
  */
 export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vscode.Disposable {
   private readonly changeEmitter = new vscode.EventEmitter<CockpitNode | undefined | void>();
@@ -111,7 +112,7 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
 
     if (element.kind === 'radarFile') {
       const item = new vscode.TreeItem(element.filePath, vscode.TreeItemCollapsibleState.Expanded);
-      item.description = `${element.entries.length} alerte(s)`;
+      item.description = t('cockpit.radar.fileDesc', { count: element.entries.length });
       item.iconPath = vscode.ThemeIcon.File;
       item.resourceUri = element.uri;
       return item;
@@ -124,7 +125,7 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
       `L${lineNum} · ${finding.ruleId}`,
       vscode.TreeItemCollapsibleState.None,
     );
-    item.description = finding.riskSummary.replace(/^Risque\s*:\s*/i, '');
+    item.description = finding.riskSummary.replace(/^(?:Risque|Risk)\s*:\s*/i, '');
     item.tooltip = `${finding.riskSummary}\n${finding.impactSummary}`;
     item.contextValue = 'vibeguardAlert';
     item.iconPath =
@@ -133,7 +134,7 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
         : new vscode.ThemeIcon('warning', new vscode.ThemeColor('editorWarning.foreground'));
     item.command = {
       command: 'vscode.open',
-      title: "Ouvrir à la ligne de l'alerte",
+      title: t('cockpit.radar.openLine'),
       arguments: [uri, { selection: diagnostic.range }],
     };
     return item;
@@ -152,19 +153,24 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
         {
           kind: 'section',
           id: 'status',
-          label: 'État du projet',
-          description: state.isGitRepo ? 'Git actif' : 'Git non initialisé',
+          label: t('cockpit.section.status'),
+          description: state.isGitRepo
+            ? t('cockpit.section.status.gitActive')
+            : t('cockpit.section.status.gitInactive'),
         },
         {
           kind: 'section',
           id: 'radar',
-          label: 'Alertes Radar',
-          description: `${criticalCount} critique(s) · ${warningCount} avert.`,
+          label: t('cockpit.section.radar'),
+          description: t('cockpit.section.radar.summary', {
+            critical: criticalCount,
+            warning: warningCount,
+          }),
         },
         {
           kind: 'section',
           id: 'preflight',
-          label: 'Checklist Pre-flight',
+          label: t('cockpit.section.preflight'),
         },
       ];
     }
@@ -192,10 +198,9 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
         {
           kind: 'action',
           id: 'init-git',
-          label: 'Initialiser le dépôt Git',
-          description: '1 clic (.gitignore + main)',
-          tooltip:
-            'Crée un .gitignore sécurisé, initialise Git sur main et crée le premier commit.',
+          label: t('cockpit.action.initGit'),
+          description: t('cockpit.action.initGit.desc'),
+          tooltip: t('cockpit.action.initGit.tooltip'),
           icon: 'repo-create',
           command: 'vibeguard.initGit',
         },
@@ -206,7 +211,11 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
     const blast = state.blastRadius;
     if (blast) {
       const levelLabel =
-        blast.level === 'critical' ? 'CRITIQUE' : blast.level === 'warning' ? 'ATTENTION' : 'OK';
+        blast.level === 'critical'
+          ? t('cockpit.blast.level.critical')
+          : blast.level === 'warning'
+            ? t('cockpit.blast.level.warning')
+            : t('cockpit.blast.level.safe');
       const icon =
         blast.level === 'critical' ? 'flame' : blast.level === 'warning' ? 'warning' : 'shield';
       const iconColor =
@@ -219,12 +228,18 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
       nodes.push({
         kind: 'info',
         id: 'blast-radius',
-        label: `Blast Radius : ${levelLabel}`,
-        description: `${blast.changedFiles} fichier(s) · +${blast.addedLines} / -${blast.deletedLines}`,
+        label: t('cockpit.blast.label', { level: levelLabel }),
+        description: t('cockpit.blast.desc', {
+          files: blast.changedFiles,
+          added: blast.addedLines,
+          deleted: blast.deletedLines,
+        }),
         tooltip:
           blast.sensitiveFilesTouched.length > 0
-            ? `Fichiers sensibles : ${blast.sensitiveFilesTouched.join(', ')}`
-            : 'Aucun fichier sensible modifié',
+            ? t('cockpit.blast.tooltipSensitive', {
+                files: blast.sensitiveFilesTouched.join(', '),
+              })
+            : t('cockpit.blast.tooltipClean'),
         icon,
         iconColor,
       });
@@ -233,7 +248,7 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
         nodes.push({
           kind: 'info',
           id: 'sensitive-files',
-          label: 'Fichiers sensibles touchés',
+          label: t('cockpit.sensitive.label'),
           description: blast.sensitiveFilesTouched.join(', '),
           icon: 'lock',
           iconColor: 'editorWarning.foreground',
@@ -242,14 +257,15 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
     }
 
     const snap = state.latestSnapshot;
+    const dateLocale = getLocale() === 'fr' ? 'fr-FR' : 'en-US';
     nodes.push({
       kind: 'info',
       id: 'latest-snapshot',
-      label: 'Dernier snapshot',
-      description: snap ? new Date(snap.createdAt).toLocaleString() : 'Aucun snapshot',
-      tooltip: snap
-        ? `${snap.ref}\n${snap.message}`
-        : 'Créez un snapshot pour sécuriser votre travail.',
+      label: t('cockpit.snapshot.latest'),
+      description: snap
+        ? new Date(snap.createdAt).toLocaleString(dateLocale)
+        : t('cockpit.snapshot.none'),
+      tooltip: snap ? `${snap.ref}\n${snap.message}` : t('cockpit.snapshot.noneTooltip'),
       icon: 'history',
     });
 
@@ -257,14 +273,14 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
       {
         kind: 'action',
         id: 'create-snapshot',
-        label: 'Créer un snapshot',
+        label: t('cockpit.action.createSnapshot'),
         icon: 'save',
         command: 'vibeguard.createSnapshot',
       },
       {
         kind: 'action',
         id: 'rollback-snapshot',
-        label: 'Rollback vers snapshot',
+        label: t('cockpit.action.rollbackSnapshot'),
         icon: 'discard',
         command: 'vibeguard.rollbackSnapshot',
       },
@@ -279,8 +295,8 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
         {
           kind: 'info',
           id: 'radar-clean',
-          label: 'Aucune alerte active',
-          description: 'Ouvrez ou sauvegardez un fichier pour analyser',
+          label: t('cockpit.radar.clean'),
+          description: t('cockpit.radar.cleanDesc'),
           icon: 'pass',
           iconColor: 'testing.iconPassed',
         },
@@ -332,7 +348,7 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
       kind: 'info',
       id: `auto-${item.id}`,
       label: item.label,
-      description: 'Auto',
+      description: t('cockpit.preflight.autoBadge'),
       tooltip: item.detail,
       icon: item.passed ? 'pass' : 'error',
       iconColor: item.passed ? 'testing.iconPassed' : 'testing.iconFailed',
@@ -342,8 +358,8 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
       kind: 'action',
       id: `manual-${item.id}`,
       label: item.label,
-      description: item.checked ? 'Validé' : 'À vérifier',
-      tooltip: 'Cliquez pour cocher / décocher',
+      description: item.checked ? t('cockpit.preflight.checked') : t('cockpit.preflight.unchecked'),
+      tooltip: t('cockpit.preflight.toggleTooltip'),
       icon: item.checked ? 'pass-filled' : 'circle-large-outline',
       command: 'vibeguard.togglePreflightItem',
       arguments: [item.id],

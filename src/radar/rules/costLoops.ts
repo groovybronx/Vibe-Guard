@@ -1,4 +1,5 @@
 import { parse } from '@babel/parser';
+import { t } from '../../i18n';
 import type { DiagnosticFinding, TextRange } from '../../types';
 import type { RadarRuleInput } from './secrets';
 
@@ -223,15 +224,13 @@ export function checkCostLoops({ filePath, content }: RadarRuleInput): Diagnosti
         ruleId: 'cost-loops/missing-deps',
         severity: 'critical',
         range,
-        riskSummary:
-          'Risque : Cet appel réseau ou IA dans useEffect n’a pas de tableau de dépendances.',
-        impactSummary:
-          'Impact : Il s’exécute à chaque rendu React et peut provoquer une boucle infinie et exploser votre facture API.',
+        riskSummary: t('radar.costLoops.missingDeps.risk'),
+        impactSummary: t('radar.costLoops.missingDeps.impact'),
         fixContext: {
           filePath,
           snippet: snippetLine,
-          ruleDescription: 'Appel réseau dans useEffect sans tableau de dépendances.',
-          suggestedAction: 'Ajouter un tableau de dépendances explicite (ex. `[]` ou `[id]`).',
+          ruleDescription: t('radar.costLoops.missingDeps.ruleDesc'),
+          suggestedAction: t('radar.costLoops.missingDeps.action'),
         },
       });
       return;
@@ -244,14 +243,13 @@ export function checkCostLoops({ filePath, content }: RadarRuleInput): Diagnosti
         ruleId: 'cost-loops/mutated-dependency',
         severity: 'critical',
         range,
-        riskSummary: `Risque : Ce useEffect déclenche un appel réseau tout en modifiant sa propre dépendance (\`${mutatedDep}\`).`,
-        impactSummary:
-          'Impact : Chaque réponse redéclenche l’effet en boucle continue et génère des appels API incontrôlés.',
+        riskSummary: t('radar.costLoops.mutatedDep.risk', { dep: mutatedDep }),
+        impactSummary: t('radar.costLoops.mutatedDep.impact'),
         fixContext: {
           filePath,
           snippet: snippetLine,
-          ruleDescription: `Mutation de la dépendance '${mutatedDep}' dans un useEffect contenant un appel réseau.`,
-          suggestedAction: `Retirer '${mutatedDep}' des dépendances ou déplacer l'appel hors de cet effet.`,
+          ruleDescription: t('radar.costLoops.mutatedDep.ruleDesc', { dep: mutatedDep }),
+          suggestedAction: t('radar.costLoops.mutatedDep.action', { dep: mutatedDep }),
         },
       });
     }

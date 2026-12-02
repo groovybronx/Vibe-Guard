@@ -59,7 +59,10 @@ export interface BlastRadiusThresholds {
   criticalDeletedLines: number;
 }
 
+export type LanguageSetting = 'auto' | 'en' | 'fr';
+
 export interface VibeGuardConfig {
+  language: LanguageSetting;
   blastRadius: BlastRadiusThresholds;
   sensitivePaths: string[];
   radarDebounceMs: number;

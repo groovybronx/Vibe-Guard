@@ -4,6 +4,7 @@ import { getConfig, IGNORED_DIRECTORIES, onConfigChange } from './config';
 import { analyzeBlastRadius, isIgnoredPath } from './git/blastRadius';
 import { GitClient } from './git/gitClient';
 import { SnapshotManager } from './git/snapshotManager';
+import { getLocale, resolveLocale, setLocale, t } from './i18n';
 import { analyzeDocument, isSupportedRadarFile } from './radar/analyzer';
 import { buildFixPrompt } from './radar/promptBuilder';
 import type { SnapshotMeta, VibeGuardConfig } from './types';
@@ -37,11 +38,14 @@ function shouldIgnoreUri(uri: vscode.Uri, workspaceRoot: string): boolean {
 }
 
 /**
- * Activates the VibeGuard extension (Git safety net, Blast Radius, and local Radar).
+ * Activates the VibeGuard extension (Git safety net, Blast Radius, local Radar, and Cockpit).
  */
 export function activate(context: vscode.ExtensionContext): void {
   outputChannel = vscode.window.createOutputChannel('VibeGuard');
   context.subscriptions.push(outputChannel);
+
+  let currentConfig: VibeGuardConfig = getConfig();
+  setLocale(resolveLocale(currentConfig.language, vscode.env.language));
 
   const statusBar = new StatusBarController();
   const diagnosticsController = new DiagnosticsController();
@@ -65,7 +69,6 @@ export function activate(context: vscode.ExtensionContext): void {
   const workspaceRoot = workspaceFolder.uri.fsPath;
   const gitClient = new GitClient(workspaceRoot);
   const snapshotManager = new SnapshotManager(gitClient);
-  let currentConfig: VibeGuardConfig = getConfig();
   const notifiedSensitiveFiles = new Set<string>();
   let blastDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   let radarDebounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -160,14 +163,16 @@ export function activate(context: vscode.ExtensionContext): void {
         for (const file of newlyTouched) {
           notifiedSensitiveFiles.add(file);
         }
+        const createBtn = t('notify.action.createSnapshot');
+        const rollbackBtn = t('notify.action.rollback');
         const choice = await vscode.window.showWarningMessage(
-          `VibeGuard : fichier sensible modifié (${newlyTouched.join(', ')})`,
-          'Créer un snapshot',
-          'Rollback',
+          t('notify.sensitiveFile', { files: newlyTouched.join(', ') }),
+          createBtn,
+          rollbackBtn,
         );
-        if (choice === 'Créer un snapshot') {
+        if (choice === createBtn) {
           await vscode.commands.executeCommand('vibeguard.createSnapshot');
-        } else if (choice === 'Rollback') {
+        } else if (choice === rollbackBtn) {
           await vscode.commands.executeCommand('vibeguard.rollbackSnapshot');
         }
       }
@@ -191,14 +196,12 @@ export function activate(context: vscode.ExtensionContext): void {
       const result = await gitClient.initRepository();
       if (!result.success) {
         void vscode.window.showErrorMessage(
-          `VibeGuard : échec de l'initialisation Git (${result.errorMessage ?? 'erreur inconnue'}).`,
+          t('notify.initGit.failed', { error: result.errorMessage ?? 'unknown error' }),
         );
         return;
       }
-      const suffix = result.createdGitignore ? ' (.gitignore sécurisé créé)' : '';
-      void vscode.window.showInformationMessage(
-        `VibeGuard : dépôt Git initialisé sur main${suffix}.`,
-      );
+      const suffix = result.createdGitignore ? t('notify.initGit.gitignoreSuffix') : '';
+      void vscode.window.showInformationMessage(t('notify.initGit.success', { suffix }));
       await refreshBlastRadius();
     }),
   );
@@ -207,23 +210,19 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('vibeguard.createSnapshot', async () => {
       const isRepo = await gitClient.isRepository();
       if (!isRepo) {
-        void vscode.window.showWarningMessage(
-          'VibeGuard : initialisez d’abord un dépôt Git pour créer un snapshot.',
-        );
+        void vscode.window.showWarningMessage(t('notify.snapshot.needGit'));
         return;
       }
 
       const snapshot = await snapshotManager.createSnapshot('manual');
       if (!snapshot) {
-        void vscode.window.showInformationMessage(
-          'VibeGuard : aucune modification suivie à sauvegarder.',
-        );
+        void vscode.window.showInformationMessage(t('notify.snapshot.clean'));
         return;
       }
 
       outputChannel?.appendLine(`Snapshot created: ${snapshot.ref}`);
       void vscode.window.showInformationMessage(
-        `VibeGuard : snapshot créé (${snapshot.id}, ${snapshot.filesCount} fichier(s)).`,
+        t('notify.snapshot.created', { id: snapshot.id, files: snapshot.filesCount }),
       );
       cockpitProvider.refresh();
     }),
@@ -233,20 +232,21 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('vibeguard.rollbackSnapshot', async () => {
       const snapshots = await snapshotManager.listSnapshots();
       if (snapshots.length === 0) {
-        void vscode.window.showInformationMessage('VibeGuard : aucun snapshot disponible.');
+        void vscode.window.showInformationMessage(t('notify.rollback.none'));
         return;
       }
 
       let target: SnapshotMeta | undefined = snapshots[0];
       if (snapshots.length > 1) {
+        const dateLocale = getLocale() === 'fr' ? 'fr-FR' : 'en-US';
         const picked = await vscode.window.showQuickPick(
           snapshots.map((snap) => ({
             label: snap.id,
-            description: new Date(snap.createdAt).toLocaleString(),
+            description: new Date(snap.createdAt).toLocaleString(dateLocale),
             detail: snap.message,
             snapshot: snap,
           })),
-          { placeHolder: 'Sélectionnez le snapshot VibeGuard à restaurer' },
+          { placeHolder: t('notify.rollback.pickPlaceholder') },
         );
         target = picked?.snapshot;
       }
@@ -259,27 +259,34 @@ export function activate(context: vscode.ExtensionContext): void {
       const previewList =
         impactedFiles.length > 0
           ? impactedFiles.slice(0, 20).join('\n• ')
-          : 'Aucun fichier suivi modifié.';
+          : t('notify.rollback.noTrackedFiles');
       const extraCount =
-        impactedFiles.length > 20 ? `\n… et ${impactedFiles.length - 20} autre(s) fichier(s).` : '';
+        impactedFiles.length > 20
+          ? t('notify.rollback.extraFiles', { count: impactedFiles.length - 20 })
+          : '';
 
+      const confirmBtn = t('notify.rollback.confirmButton');
       const confirmation = await vscode.window.showWarningMessage(
-        `Confirmer le rollback vers le snapshot ${target.id} ? Un snapshot de secours sera créé avant restauration.`,
+        t('notify.rollback.confirmMessage', { id: target.id }),
         {
           modal: true,
-          detail: `Fichiers concernés (${impactedFiles.length}) :\n• ${previewList}${extraCount}`,
+          detail: t('notify.rollback.confirmDetail', {
+            count: impactedFiles.length,
+            list: previewList,
+            extra: extraCount,
+          }),
         },
-        'Restaurer le snapshot',
+        confirmBtn,
       );
 
-      if (confirmation !== 'Restaurer le snapshot') {
+      if (confirmation !== confirmBtn) {
         return;
       }
 
       const rollbackResult = await snapshotManager.rollbackToSnapshot(target.ref);
       if (!rollbackResult.restored) {
         void vscode.window.showErrorMessage(
-          `VibeGuard : échec du rollback (${rollbackResult.errorMessage ?? 'erreur inconnue'}).`,
+          t('notify.rollback.failed', { error: rollbackResult.errorMessage ?? 'unknown error' }),
         );
         return;
       }
@@ -287,7 +294,7 @@ export function activate(context: vscode.ExtensionContext): void {
       outputChannel?.appendLine(
         `Rollback completed to ${target.ref} (backup: ${rollbackResult.backupSnapshot?.ref ?? 'none'})`,
       );
-      void vscode.window.showInformationMessage(`VibeGuard : rollback effectué vers ${target.id}.`);
+      void vscode.window.showInformationMessage(t('notify.rollback.success', { id: target.id }));
       await refreshBlastRadius();
     }),
   );
@@ -296,16 +303,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('vibeguard.scanWorkspace', async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
-        void vscode.window.showInformationMessage(
-          'VibeGuard : ouvrez un fichier pour lancer le scan Radar.',
-        );
+        void vscode.window.showInformationMessage(t('notify.scan.noEditor'));
         return;
       }
       const count = await runRadarForDocument(editor.document);
       void vscode.window.showInformationMessage(
-        count === 0
-          ? 'VibeGuard Radar : aucune alerte détectée sur ce fichier.'
-          : `VibeGuard Radar : ${count} alerte(s) détectée(s) sur ce fichier.`,
+        count === 0 ? t('notify.scan.clean') : t('notify.scan.found', { count }),
       );
     }),
   );
@@ -324,16 +327,12 @@ export function activate(context: vscode.ExtensionContext): void {
         }
 
         if (!finding) {
-          void vscode.window.showWarningMessage(
-            'VibeGuard : sélectionnez un diagnostic VibeGuard pour copier son prompt.',
-          );
+          void vscode.window.showWarningMessage(t('notify.copyPrompt.selectDiagnostic'));
           return;
         }
         const prompt = buildFixPrompt(finding);
         await vscode.env.clipboard.writeText(prompt);
-        void vscode.window.showInformationMessage(
-          'VibeGuard : prompt de correction copié dans le presse-papiers.',
-        );
+        void vscode.window.showInformationMessage(t('notify.copyPrompt.copied'));
       },
     ),
   );
@@ -381,10 +380,20 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
+  // Dynamic configuration & hot-reload language listener
   context.subscriptions.push(
     onConfigChange((updatedConfig) => {
       currentConfig = updatedConfig;
+      const nextLocale = resolveLocale(updatedConfig.language, vscode.env.language);
+      setLocale(nextLocale);
+
+      statusBar.refreshLabels();
+      cockpitProvider.refresh();
       scheduleBlastRefresh();
+
+      for (const document of vscode.workspace.textDocuments) {
+        void runRadarForDocument(document);
+      }
     }),
   );
 
@@ -399,7 +408,9 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   });
 
-  outputChannel.appendLine(`VibeGuard activated for workspace: ${workspaceRoot}`);
+  outputChannel.appendLine(
+    `VibeGuard activated for workspace: ${workspaceRoot} (locale=${getLocale()})`,
+  );
   void refreshBlastRadius();
   if (vscode.window.activeTextEditor) {
     void runRadarForDocument(vscode.window.activeTextEditor.document);

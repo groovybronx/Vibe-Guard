@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
+import { t } from '../i18n';
 
 /**
- * Provides the Quick Fix action "VibeGuard: Copier le prompt de correction"
+ * Provides the Quick Fix action to copy a surgical fix prompt
  * on any diagnostic emitted by VibeGuard.
  */
 export class VibeGuardCodeActionProvider implements vscode.CodeActionProvider {
@@ -17,15 +18,13 @@ export class VibeGuardCodeActionProvider implements vscode.CodeActionProvider {
     );
 
     return vibeGuardDiagnostics.map((diagnostic) => {
-      const action = new vscode.CodeAction(
-        'VibeGuard: Copier le prompt de correction',
-        vscode.CodeActionKind.QuickFix,
-      );
+      const title = t('codeAction.copyFixPrompt');
+      const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
       action.diagnostics = [diagnostic];
       action.isPreferred = true;
       action.command = {
         command: 'vibeguard.copyFixPrompt',
-        title: 'VibeGuard: Copier le prompt de correction',
+        title,
         arguments: [document.uri, diagnostic],
       };
       return action;

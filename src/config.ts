@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { VibeGuardConfig } from './types';
+import type { LanguageSetting, VibeGuardConfig } from './types';
 
 export const IGNORED_DIRECTORIES: readonly string[] = [
   'node_modules',
@@ -11,6 +11,7 @@ export const IGNORED_DIRECTORIES: readonly string[] = [
 ];
 
 export const DEFAULT_CONFIG: VibeGuardConfig = {
+  language: 'auto',
   blastRadius: {
     warnFiles: 5,
     criticalFiles: 10,
@@ -33,8 +34,12 @@ export const DEFAULT_CONFIG: VibeGuardConfig = {
  */
 export function getConfig(): VibeGuardConfig {
   const cfg = vscode.workspace.getConfiguration('vibeguard');
+  const rawLang = cfg.get<string>('language', DEFAULT_CONFIG.language);
+  const language: LanguageSetting =
+    rawLang === 'en' || rawLang === 'fr' || rawLang === 'auto' ? rawLang : 'auto';
 
   return {
+    language,
     blastRadius: {
       warnFiles: cfg.get<number>('blastRadius.warnFiles', DEFAULT_CONFIG.blastRadius.warnFiles),
       criticalFiles: cfg.get<number>(

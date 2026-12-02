@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLocale } from '../i18n';
 import { analyzeDocument, isSupportedRadarFile } from './analyzer';
 import { buildFixPrompt } from './promptBuilder';
 import { checkCostLoops } from './rules/costLoops';
@@ -96,10 +97,16 @@ describe('analyzeDocument', () => {
 });
 
 describe('buildFixPrompt', () => {
-  it('formats a surgical prompt citing file, line range, flaw, and minimal-fix constraint', () => {
+  afterEach(() => {
+    setLocale('en');
+  });
+
+  it('formats a surgical prompt in French when locale is fr', () => {
+    setLocale('fr');
     const content = readFixture('secrets.bad.ts');
     const [firstFinding] = checkSecrets({ filePath: 'fixtures/secrets.bad.ts', content });
     expect(firstFinding).toBeDefined();
+    expect(firstFinding!.riskSummary).toMatch(/^Risque :/);
 
     const prompt = buildFixPrompt(firstFinding!);
     expect(prompt).toContain('fixtures/secrets.bad.ts');
@@ -107,6 +114,23 @@ describe('buildFixPrompt', () => {
     expect(prompt).toContain('secrets/openai-key');
     expect(prompt).toContain(
       'Propose le correctif minimal nécessaire sans refactoriser le reste du fichier ni modifier d’autres fonctionnalités.',
+    );
+  });
+
+  it('formats a surgical prompt and Radar findings in English when locale is en', () => {
+    setLocale('en');
+    const content = readFixture('secrets.bad.ts');
+    const [firstFinding] = checkSecrets({ filePath: 'fixtures/secrets.bad.ts', content });
+    expect(firstFinding).toBeDefined();
+    expect(firstFinding!.riskSummary).toMatch(/^Risk:/);
+    expect(firstFinding!.impactSummary).toMatch(/^Impact:/);
+
+    const prompt = buildFixPrompt(firstFinding!);
+    expect(prompt).toContain('fixtures/secrets.bad.ts');
+    expect(prompt).toContain('line 2');
+    expect(prompt).toContain('secrets/openai-key');
+    expect(prompt).toContain(
+      'Propose the minimal fix required without refactoring the rest of the file or modifying other features.',
     );
   });
 });
