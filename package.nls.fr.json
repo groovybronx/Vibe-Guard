@@ -11,6 +11,7 @@
   "command.initDebugConfig.title": "VibeGuard: Configurer le Debug F5 (launch.json)",
   "command.initGithubRepo.title": "VibeGuard: Créer un dépôt GitHub en 1 clic",
   "command.initGithubWorkflow.title": "VibeGuard: Générer un workflow CI GitHub Actions",
+  "command.packageDebugPrompt.title": "VibeGuard: Préparer un prompt de debug chirurgical",
   "viewContainer.title": "VibeGuard",
   "view.cockpit.name": "Cockpit",
   "config.title": "VibeGuard",

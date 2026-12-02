@@ -2,7 +2,7 @@
   "name": "vibeguard-antigravity",
   "displayName": "VibeGuard",
   "description": "%extension.description%",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "groovybronx",
   "license": "MIT",
   "repository": {
@@ -77,6 +77,11 @@
         "command": "vibeguard.initGithubWorkflow",
         "title": "%command.initGithubWorkflow.title%",
         "icon": "$(play-circle)"
+      },
+      {
+        "command": "vibeguard.packageDebugPrompt",
+        "title": "%command.packageDebugPrompt.title%",
+        "icon": "$(bug)"
       }
     ],
     "viewsContainers": {
@@ -98,6 +103,11 @@
     },
     "menus": {
       "view/title": [
+        {
+          "command": "vibeguard.packageDebugPrompt",
+          "when": "view == vibeguard.cockpit",
+          "group": "navigation"
+        },
         {
           "command": "vibeguard.refreshCockpit",
           "when": "view == vibeguard.cockpit",

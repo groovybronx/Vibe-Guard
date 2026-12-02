@@ -4,6 +4,8 @@ import * as path from 'node:path';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 import { getConfig, IGNORED_DIRECTORIES, onConfigChange } from './config';
+import { buildDebugPrompt, type DebugRadarAlert } from './debug/debugPackager';
+import { TerminalMonitor } from './debug/terminalMonitor';
 import { analyzeBlastRadius, isIgnoredPath } from './git/blastRadius';
 import { GitClient } from './git/gitClient';
 import { SnapshotManager } from './git/snapshotManager';
@@ -92,6 +94,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const workspaceRoot = workspaceFolder.uri.fsPath;
   const gitClient = new GitClient(workspaceRoot);
   const snapshotManager = new SnapshotManager(gitClient);
+  const terminalMonitor = new TerminalMonitor();
   const notifiedSensitiveFiles = new Set<string>();
   let blastDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   let radarDebounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -113,6 +116,7 @@ export function activate(context: vscode.ExtensionContext): void {
         latestSnapshot: null,
         blastRadius: null,
         diagnosticEntries: diagnosticsController.getAllEntries(),
+        lastTerminalFailure: terminalMonitor.getLastTerminalFailure(),
       };
     }
 
@@ -131,6 +135,7 @@ export function activate(context: vscode.ExtensionContext): void {
       latestSnapshot: snapshots[0] ?? null,
       blastRadius,
       diagnosticEntries: diagnosticsController.getAllEntries(),
+      lastTerminalFailure: terminalMonitor.getLastTerminalFailure(),
     };
   });
 
@@ -139,6 +144,10 @@ export function activate(context: vscode.ExtensionContext): void {
     showCollapseAll: true,
   });
   context.subscriptions.push(
+    terminalMonitor,
+    terminalMonitor.onDidChangeFailure(() => {
+      cockpitProvider.refresh();
+    }),
     cockpitProvider,
     cockpitTreeView,
     diagnosticsController.onDidChangeDiagnostics(() => {
@@ -664,6 +673,86 @@ export function activate(context: vscode.ExtensionContext): void {
         );
       } catch (error: unknown) {
         void vscode.window.showErrorMessage(t('github.workflow.failed', { error: String(error) }));
+      }
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vibeguard.packageDebugPrompt', async () => {
+      try {
+        const failure = terminalMonitor.getLastTerminalFailure();
+        let command: string | undefined;
+        let exitCode: number | undefined;
+        let errorOutput = '';
+
+        const activeEditor = vscode.window.activeTextEditor;
+        const selectedText =
+          activeEditor && !activeEditor.selection.isEmpty
+            ? activeEditor.document.getText(activeEditor.selection).trim()
+            : '';
+
+        if (failure) {
+          command = failure.command;
+          exitCode = failure.exitCode;
+          errorOutput = failure.output.trim().length > 0 ? failure.output : selectedText;
+        } else if (selectedText.length > 0) {
+          errorOutput = selectedText;
+        } else {
+          const typedError = await vscode.window.showInputBox({
+            prompt: t('notify.debugPackager.inputPrompt'),
+            placeHolder: t('notify.debugPackager.inputPlaceholder'),
+            ignoreFocusOut: true,
+          });
+          if (!typedError || typedError.trim().length === 0) {
+            return;
+          }
+          errorOutput = typedError.trim();
+        }
+
+        const isRepo = await gitClient.isRepository();
+        const [modifiedFiles, diffSnippet] = isRepo
+          ? await Promise.all([gitClient.getDirtyFiles(), gitClient.getRecentDiffSnippet(80)])
+          : [[], ''];
+
+        const touchedSet = new Set(modifiedFiles);
+        if (activeEditor && activeEditor.document.uri.scheme === 'file') {
+          touchedSet.add(toWorkspaceRelativePath(activeEditor.document.uri, workspaceRoot));
+        }
+
+        const radarAlerts: DebugRadarAlert[] = diagnosticsController
+          .getAllEntries()
+          .map((entry) => ({
+            filePath: toWorkspaceRelativePath(entry.uri, workspaceRoot),
+            line: entry.finding.range.start.line + 1,
+            ruleId: entry.finding.ruleId,
+            riskSummary: entry.finding.riskSummary,
+          }))
+          .filter((alert) => touchedSet.size === 0 || touchedSet.has(alert.filePath));
+
+        const prompt = buildDebugPrompt({
+          command,
+          exitCode,
+          errorOutput,
+          modifiedFiles,
+          diffSnippet: diffSnippet || selectedText,
+          radarAlerts,
+        });
+
+        await vscode.env.clipboard.writeText(prompt);
+        const previewBtn = t('notify.debugPackager.previewButton');
+        const action = await vscode.window.showInformationMessage(
+          t('notify.debugPackager.copied'),
+          previewBtn,
+        );
+        if (action === previewBtn) {
+          const doc = await vscode.workspace.openTextDocument({
+            content: prompt,
+            language: 'markdown',
+          });
+          await vscode.window.showTextDocument(doc, { preview: true });
+        }
+      } catch (error: unknown) {
+        outputChannel?.appendLine(`VibeGuard debug packager error: ${String(error)}`);
       }
     }),
   );

@@ -240,6 +240,26 @@ export const enMessages = {
   'github.workflow.overwriteButton': 'Replace ci.yml',
   'github.workflow.created': 'VibeGuard: .github/workflows/ci.yml created ({pm}: {scripts}).',
   'github.workflow.failed': 'VibeGuard: failed to generate CI workflow ({error}).',
+
+  // Surgical Debug Packager (V2.0)
+  'debugPrompt.header': 'Surgical Debug Context (generated locally by VibeGuard):',
+  'debugPrompt.commandLine': 'Failed command: `{command}` (exit code {exitCode})',
+  'debugPrompt.errorHeader': 'Cleaned & redacted error output:',
+  'debugPrompt.modifiedFilesHeader': 'Modified files:',
+  'debugPrompt.diffHeader': 'Recent Git diff excerpt:',
+  'debugPrompt.radarHeader': 'Active VibeGuard Radar alerts on touched files:',
+  'debugPrompt.omittedLines': '... ({count} line(s) omitted) ...',
+  'debugPrompt.constraint':
+    'Respond strictly in 3 steps: 1. Hypothesis -> 2. Root cause -> 3. Minimal fix. Do not refactor the rest of the file or modify other features.',
+  'cockpit.action.packageDebug': 'Package last terminal error',
+  'cockpit.action.packageDebug.desc': '{command} (exit {exitCode})',
+  'cockpit.action.packageDebug.tooltip':
+    'Builds a redacted, structured debug prompt from the last failed terminal command and recent Git diff.',
+  'notify.debugPackager.inputPrompt': 'Paste the error message or stack trace to package',
+  'notify.debugPackager.inputPlaceholder': 'e.g. TypeError: Cannot read properties of undefined...',
+  'notify.debugPackager.copied':
+    'VibeGuard: surgical debug prompt copied to clipboard (secrets redacted).',
+  'notify.debugPackager.previewButton': 'Preview prompt',
 } as const;
 
 export type MessageKey = keyof typeof enMessages;
