@@ -14,6 +14,7 @@ export const PREFLIGHT_STATE_KEY = 'vibeguard.preflight.manualState';
 
 export interface CockpitStateSnapshot {
   isGitRepo: boolean;
+  hasLaunchConfig: boolean;
   latestSnapshot: SnapshotMeta | null;
   blastRadius: BlastRadiusReport | null;
   diagnosticEntries: StoredDiagnosticEntry[];
@@ -193,21 +194,35 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
   }
 
   private buildStatusChildren(state: CockpitStateSnapshot): CockpitNode[] {
+    const setupNodes: CockpitNode[] = [];
     if (!state.isGitRepo) {
-      return [
-        {
-          kind: 'action',
-          id: 'init-git',
-          label: t('cockpit.action.initGit'),
-          description: t('cockpit.action.initGit.desc'),
-          tooltip: t('cockpit.action.initGit.tooltip'),
-          icon: 'repo-create',
-          command: 'vibeguard.initGit',
-        },
-      ];
+      setupNodes.push({
+        kind: 'action',
+        id: 'init-git',
+        label: t('cockpit.action.initGit'),
+        description: t('cockpit.action.initGit.desc'),
+        tooltip: t('cockpit.action.initGit.tooltip'),
+        icon: 'repo-create',
+        command: 'vibeguard.initGit',
+      });
+    }
+    if (!state.hasLaunchConfig) {
+      setupNodes.push({
+        kind: 'action',
+        id: 'init-debug-config',
+        label: t('cockpit.action.initDebug'),
+        description: t('cockpit.action.initDebug.desc'),
+        tooltip: t('cockpit.action.initDebug.tooltip'),
+        icon: 'debug-alt',
+        command: 'vibeguard.initDebugConfig',
+      });
     }
 
-    const nodes: CockpitNode[] = [];
+    if (!state.isGitRepo) {
+      return setupNodes;
+    }
+
+    const nodes: CockpitNode[] = [...setupNodes];
     const blast = state.blastRadius;
     if (blast) {
       const levelLabel =
@@ -344,15 +359,28 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
     const manualState = this.workspaceState.get<PreflightStateMap>(PREFLIGHT_STATE_KEY, {});
     const manualItems = buildManualPreflightItems(manualState);
 
-    const autoNodes: CockpitNode[] = autoItems.map((item) => ({
-      kind: 'info',
-      id: `auto-${item.id}`,
-      label: item.label,
-      description: t('cockpit.preflight.autoBadge'),
-      tooltip: item.detail,
-      icon: item.passed ? 'pass' : 'error',
-      iconColor: item.passed ? 'testing.iconPassed' : 'testing.iconFailed',
-    }));
+    const autoNodes: CockpitNode[] = autoItems.map((item) => {
+      if (item.id === 'env-in-gitignore' && !item.passed) {
+        return {
+          kind: 'action',
+          id: `auto-${item.id}`,
+          label: item.label,
+          description: t('cockpit.preflight.protectEnvAction'),
+          tooltip: t('cockpit.preflight.protectEnvTooltip'),
+          icon: 'shield',
+          command: 'vibeguard.protectEnv',
+        };
+      }
+      return {
+        kind: 'info',
+        id: `auto-${item.id}`,
+        label: item.label,
+        description: t('cockpit.preflight.autoBadge'),
+        tooltip: item.detail,
+        icon: item.passed ? 'pass' : 'error',
+        iconColor: item.passed ? 'testing.iconPassed' : 'testing.iconFailed',
+      };
+    });
 
     const manualNodes: CockpitNode[] = manualItems.map((item) => ({
       kind: 'action',

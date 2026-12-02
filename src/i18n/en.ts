@@ -181,6 +181,25 @@ export const enMessages = {
   'preflight.manual.apiSpendLimits': 'API spending limits configured',
   'preflight.manual.emptyStateTests': 'Empty-state tests completed',
   'preflight.manual.dbBackupActive': 'Database backup active',
+
+  // Setup Guard (V1.2)
+  'cockpit.action.initDebug': 'Configure F5 Debug (1 click)',
+  'cockpit.action.initDebug.desc': 'Generates .vscode/launch.json',
+  'cockpit.action.initDebug.tooltip':
+    'Detects your stack and creates a ready-to-use .vscode/launch.json debug configuration.',
+  'cockpit.preflight.protectEnvAction': 'Protect .env (1 click)',
+  'cockpit.preflight.protectEnvTooltip':
+    'Click to add .env and .env.* to .gitignore automatically.',
+  'notify.protectEnv.updated': 'VibeGuard: .gitignore updated ({entries} added).',
+  'notify.protectEnv.alreadyProtected': 'VibeGuard: .env is already protected in .gitignore.',
+  'notify.protectEnv.failed': 'VibeGuard: failed to update .gitignore ({error}).',
+  'notify.debugConfig.overwriteConfirm':
+    '.vscode/launch.json already exists. Replace it with a {stack} configuration?',
+  'notify.debugConfig.overwriteButton': 'Replace launch.json',
+  'notify.debugConfig.created':
+    'VibeGuard: .vscode/launch.json created ({stack}). 1. Set a red breakpoint left of a line · 2. Press F5 · 3. Inspect variables.',
+  'notify.debugConfig.startButton': 'Start Debug (F5)',
+  'notify.debugConfig.failed': 'VibeGuard: failed to create launch.json ({error}).',
 } as const;
 
 export type MessageKey = keyof typeof enMessages;

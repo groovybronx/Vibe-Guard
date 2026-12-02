@@ -7,6 +7,8 @@
   "command.copyFixPrompt.title": "VibeGuard: Copy fix prompt",
   "command.refreshCockpit.title": "VibeGuard: Refresh Cockpit",
   "command.togglePreflightItem.title": "VibeGuard: Toggle Pre-flight item",
+  "command.protectEnv.title": "VibeGuard: Protect .env in .gitignore",
+  "command.initDebugConfig.title": "VibeGuard: Configure F5 Debug (launch.json)",
   "viewContainer.title": "VibeGuard",
   "view.cockpit.name": "Cockpit",
   "config.title": "VibeGuard",

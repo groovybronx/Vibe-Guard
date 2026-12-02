@@ -7,6 +7,8 @@ import { SnapshotManager } from './git/snapshotManager';
 import { getLocale, resolveLocale, setLocale, t } from './i18n';
 import { analyzeDocument, isSupportedRadarFile } from './radar/analyzer';
 import { buildFixPrompt } from './radar/promptBuilder';
+import { detectWorkspaceStack, hasLaunchConfig, writeLaunchConfig } from './setup/debugConfig';
+import { protectEnvInGitignore } from './setup/envGuard';
 import type { SnapshotMeta, VibeGuardConfig } from './types';
 import { VibeGuardCodeActionProvider } from './ui/codeActions';
 import { type CockpitNode, CockpitProvider, PREFLIGHT_STATE_KEY } from './ui/cockpitProvider';
@@ -74,10 +76,14 @@ export function activate(context: vscode.ExtensionContext): void {
   let radarDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
   const cockpitProvider = new CockpitProvider(workspaceRoot, context.workspaceState, async () => {
-    const isGitRepo = await gitClient.isRepository();
+    const [isGitRepo, launchExists] = await Promise.all([
+      gitClient.isRepository(),
+      hasLaunchConfig(workspaceRoot),
+    ]);
     if (!isGitRepo) {
       return {
         isGitRepo: false,
+        hasLaunchConfig: launchExists,
         latestSnapshot: null,
         blastRadius: null,
         diagnosticEntries: diagnosticsController.getAllEntries(),
@@ -91,6 +97,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     return {
       isGitRepo: true,
+      hasLaunchConfig: launchExists,
       latestSnapshot: snapshots[0] ?? null,
       blastRadius,
       diagnosticEntries: diagnosticsController.getAllEntries(),
@@ -353,6 +360,68 @@ export function activate(context: vscode.ExtensionContext): void {
       const nextState = toggleManualPreflightState(currentState, itemId);
       await context.workspaceState.update(PREFLIGHT_STATE_KEY, nextState);
       cockpitProvider.refresh();
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vibeguard.protectEnv', async () => {
+      try {
+        const result = await protectEnvInGitignore(workspaceRoot);
+        cockpitProvider.refresh();
+        if (!result.changed) {
+          void vscode.window.showInformationMessage(t('notify.protectEnv.alreadyProtected'));
+          return;
+        }
+        void vscode.window.showInformationMessage(
+          t('notify.protectEnv.updated', { entries: result.addedEntries.join(', ') }),
+        );
+      } catch (error: unknown) {
+        void vscode.window.showErrorMessage(
+          t('notify.protectEnv.failed', { error: String(error) }),
+        );
+      }
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vibeguard.initDebugConfig', async () => {
+      try {
+        const stack = await detectWorkspaceStack(workspaceRoot);
+        const exists = await hasLaunchConfig(workspaceRoot);
+        let overwrite = false;
+
+        if (exists) {
+          const confirmBtn = t('notify.debugConfig.overwriteButton');
+          const choice = await vscode.window.showWarningMessage(
+            t('notify.debugConfig.overwriteConfirm', { stack }),
+            { modal: true },
+            confirmBtn,
+          );
+          if (choice !== confirmBtn) {
+            return;
+          }
+          overwrite = true;
+        }
+
+        const result = await writeLaunchConfig(workspaceRoot, stack, overwrite);
+        if (!result.written) {
+          return;
+        }
+
+        cockpitProvider.refresh();
+        const startBtn = t('notify.debugConfig.startButton');
+        const action = await vscode.window.showInformationMessage(
+          t('notify.debugConfig.created', { stack }),
+          startBtn,
+        );
+        if (action === startBtn) {
+          await vscode.commands.executeCommand('workbench.action.debug.start');
+        }
+      } catch (error: unknown) {
+        void vscode.window.showErrorMessage(
+          t('notify.debugConfig.failed', { error: String(error) }),
+        );
+      }
     }),
   );
 

@@ -189,4 +189,23 @@ export const frMessages: Messages = {
   'preflight.manual.apiSpendLimits': 'Limites de dépenses API configurées',
   'preflight.manual.emptyStateTests': 'Tests sur état vide effectués',
   'preflight.manual.dbBackupActive': 'Sauvegarde base de données active',
+
+  // Setup Guard (V1.2)
+  'cockpit.action.initDebug': 'Configurer le Debug F5 (1 clic)',
+  'cockpit.action.initDebug.desc': 'Génère .vscode/launch.json',
+  'cockpit.action.initDebug.tooltip':
+    'Détecte votre stack et crée un fichier .vscode/launch.json prêt à l’emploi.',
+  'cockpit.preflight.protectEnvAction': 'Protéger .env (1 clic)',
+  'cockpit.preflight.protectEnvTooltip':
+    'Cliquez pour ajouter automatiquement .env et .env.* dans .gitignore.',
+  'notify.protectEnv.updated': 'VibeGuard : .gitignore mis à jour ({entries} ajouté).',
+  'notify.protectEnv.alreadyProtected': 'VibeGuard : .env est déjà protégé dans .gitignore.',
+  'notify.protectEnv.failed': 'VibeGuard : impossible de mettre à jour .gitignore ({error}).',
+  'notify.debugConfig.overwriteConfirm':
+    '.vscode/launch.json existe déjà. Le remplacer par une configuration {stack} ?',
+  'notify.debugConfig.overwriteButton': 'Remplacer launch.json',
+  'notify.debugConfig.created':
+    'VibeGuard : .vscode/launch.json créé ({stack}). 1. Posez un point rouge à gauche d’une ligne · 2. Appuyez sur F5 · 3. Inspectez vos variables.',
+  'notify.debugConfig.startButton': 'Lancer le debug (F5)',
+  'notify.debugConfig.failed': 'VibeGuard : échec de création de launch.json ({error}).',
 };
