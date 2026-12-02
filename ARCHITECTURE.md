@@ -23,24 +23,37 @@
 src/
 ├── extension.ts                 # Enregistrement des commandes, listeners et cycle de vie (activate/deactivate)
 ├── types.ts                     # Interfaces partagées (DiagnosticFinding, BlastRadiusReport, SnapshotMeta)
-├── config.ts                    # Lecture typée des réglages utilisateur (seuils, chemins sensibles, exclusions)
+├── config.ts                    # Lecture typée des réglages utilisateur (langue, seuils, chemins sensibles, exclusions)
+├── i18n/
+│   ├── index.ts                 # Résolution de locale (auto/en/fr) et helper de traduction t()
+│   ├── en.ts                    # Dictionnaire anglais typé (interface Messages)
+│   ├── fr.ts                    # Dictionnaire français typé (parité stricte avec en.ts)
+│   └── i18n.test.ts             # Tests unitaires sur la parité des clés et resolveLocale()
 ├── git/
-│   ├── gitClient.ts             # Wrapper minimaliste autour de l'API Git IDE (avec fallback CLI sécurisé)
-│   ├── snapshotManager.ts       # Création, listage et restauration de snapshots (refs/vibeguard/ ou stash)
-│   └── blastRadius.ts           # Calcul du diff courant (fichiers, lignes +/-) et détection de zones sensibles
+│   ├── gitClient.ts             # Wrapper minimaliste asynchrone autour du CLI Git (execFile + initRepository)
+│   ├── snapshotManager.ts       # Création, listage et restauration de snapshots isolés (refs/vibeguard/snapshots/)
+│   ├── blastRadius.ts           # Calcul du diff courant (fichiers, lignes +/-) et détection de zones sensibles
+│   └── blastRadius.test.ts      # Tests unitaires Vitest sur exclusions, globs sensibles et seuils
 ├── radar/
-│   ├── analyzer.ts              # Orchestrateur d'analyse (debounce, filtrage exclusions, agrégation)
+│   ├── analyzer.ts              # Orchestrateur d'analyse (filtrage extensions/exclusions, isolation des règles)
 │   ├── rules/
 │   │   ├── index.ts             # Registre des règles actives
 │   │   ├── secrets.ts           # Clés API en dur, préfixes publics (NEXT_PUBLIC_, VITE_)
 │   │   ├── costLoops.ts         # Appels réseau / SDK IA dans useEffect sans dépendances sûres
 │   │   └── security.ts          # Routes mutatives sans auth, CORS permissif, logs sensibles
-│   └── promptBuilder.ts         # Générateur de prompts de correction chirurgicaux
+│   ├── promptBuilder.ts         # Générateur de prompts de correction chirurgicaux
+│   └── radar.test.ts            # Tests unitaires Vitest sur les 6 fixtures + promptBuilder
+├── setup/
+│   ├── envGuard.ts              # Protection .env / .env.* en 1 clic dans .gitignore
+│   ├── debugConfig.ts           # Détection de stack (5 stacks) et génération de .vscode/launch.json
+│   └── setup.test.ts            # Tests unitaires Vitest sur envGuard et debugConfig
 └── ui/
     ├── statusBar.ts             # Indicateur Blast Radius (vert/jaune/rouge) + accès rapide Snapshot/Rollback
     ├── diagnostics.ts           # Conversion des DiagnosticFinding en DiagnosticCollection native + hover pédagogique
     ├── codeActions.ts           # Quick Fix "VibeGuard: Copier le prompt de correction"
-    └── cockpitProvider.ts       # Sidebar TreeView (État Snapshot, Alertes groupées, Checklist Pre-flight)
+    ├── preflight.ts             # Logique pure de la checklist Pre-flight (auto + manuelle)
+    ├── preflight.test.ts        # Tests unitaires Vitest sur la checklist Pre-flight
+    └── cockpitProvider.ts       # Sidebar TreeView (État du projet, Alertes Radar, Checklist Pre-flight, Setup Guard)
 ```
 
 ## 4. Flux de données

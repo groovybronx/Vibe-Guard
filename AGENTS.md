@@ -27,7 +27,7 @@ Tu collabores au développement de **VibeGuard**, une extension Antigravity con�
 
 - Chaque règle est une fonction pure isolée dans son propre fichier sous `src/radar/rules/` qui reçoit le texte/AST du document et retourne `DiagnosticFinding[]`.
 - Aucune dépendance à l'objet `vscode` dans `src/radar/rules/` afin que toutes les règles soient testables instantanément dans `vitest` sans lancer l'IDE hôte.
-- Chaque diagnostic doit contenir deux phrases courtes en français clair (sans jargon inutile) :
+- Chaque diagnostic doit contenir deux phrases courtes dans la langue active via `src/i18n/` (EN et FR synchronisés sur l'interface `Messages`, sans jargon inutile) :
   1. **Risque :** Ce qui pose problème.
   2. **Impact :** Ce qui peut mal tourner concrètement (fuite de données, facture API, panne).
 - Toute nouvelle règle ajoutée **doit** inclure ses cas positifs et négatifs dans `fixtures/` et un test unitaire associé.

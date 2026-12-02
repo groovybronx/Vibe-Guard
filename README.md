@@ -10,6 +10,8 @@
 - **Local Security & Cost Radar**: Runs asynchronously on save/open (< 150 ms target, 0 LLM calls) to detect hardcoded API keys, `NEXT_PUBLIC_`/`VITE_` secret leaks, `useEffect` API cost loops, permissive CORS, unprotected mutative routes, and sensitive `console.log` calls.
 - **Surgical Fix Prompt Quick Fix**: Generates a focused fix prompt citing only the affected file and line range and copies it to the clipboard in one click.
 - **Cockpit Sidebar & Pre-flight Checklist**: Unified TreeView showing project status, grouped Radar alerts, and an interactive automatic + manual pre-flight checklist.
+- **1-Click Setup Guard (`vibeguard.protectEnv`, `vibeguard.initDebugConfig`)**: Contextual Cockpit buttons (automatically hidden once configured) to add `.env` / `.env.*` to `.gitignore` and generate a stack-specific `.vscode/launch.json` with a 3-step F5 debug guide.
+- **EN / FR Localization (`vibeguard.language`)**: Automatic or manual switching (`auto`, `en`, `fr`) across the manifest, Cockpit, status bar, Radar diagnostics, and fix prompts.
 
 ## Privacy
 

@@ -1,7 +1,7 @@
 # PRD — VibeGuard (nom de code)
 
 **Type :** Extension / Plugin pour l'IDE Antigravity
-**Version :** 1.0 (MVP)
+**Version :** 1.2 (v0.3.0)
 **Cible :** Vibecoders, créateurs _solo-builders_, profils produit/design et développeurs juniors qui construisent des applications principalement via des agents IA.
 
 ---
@@ -34,48 +34,48 @@ Les agents IA permettent de générer des fonctionnalités complètes en quelque
 
 Protège le projet contre les modifications excessives ou non désirées des agents IA.
 
-- **F1.0 — Initialisation Git en 1 clic :** Si le workspace n'est pas encore un dépôt Git, affiche un bouton dédié dans la barre de statut et le Cockpit. En un clic : génère un `.gitignore` sécurisé (excluant `.env*`, `node_modules/`, `dist/`, `.next/`, `.DS_Store`, `__pycache__/`) s'il est absent, exécute `git init -b main`, puis crée un premier commit propre afin d'activer immédiatement les snapshots et le calcul du _Blast Radius_.
-- **F1.1 — Auto-Snapshot :** Création automatique d'un point de sauvegarde (stash nommé ou commit sur branche fantôme `refs/vibeguard/`) avant une vague de modifications ou manuellement via un bouton dans la barre de statut.
-- **F1.2 — Détection de zones sensibles :** Surveillance en temps réel des fichiers critiques configurables (`.env*`, `**/auth/**`, `**/migrations/**`, `package.json`, règles RLS/Supabase, schémas Prisma/Drizzle). Une notification visuelle s'affiche dès qu'un fichier sensible est altéré.
-- **F1.3 — Jauge « Blast Radius » :** Calcul en continu du volume du diff courant (fichiers modifiés, lignes ajoutées/supprimées). Passage au jaune au-delà de 5 fichiers ou 250 lignes supprimées ; passage au rouge au-delà de 10 fichiers ou 500 lignes.
-- **F1.4 — Rollback en 1 clic :** Bouton accessible dans la barre de statut et le panneau latéral pour restaurer immédiatement le dernier snapshot sain, avec aperçu préalable des fichiers impactés.
+- [x] **F1.0 — Initialisation Git en 1 clic :** Si le workspace n'est pas encore un dépôt Git, affiche un bouton dédié dans la barre de statut et le Cockpit. En un clic : génère un `.gitignore` sécurisé (excluant `.env*`, `node_modules/`, `dist/`, `.next/`, `.DS_Store`, `__pycache__/`) s'il est absent, exécute `git init -b main`, puis crée un premier commit propre afin d'activer immédiatement les snapshots et le calcul du _Blast Radius_.
+- [x] **F1.1 — Auto-Snapshot :** Création automatique d'un point de sauvegarde (stash nommé ou commit sur branche fantôme `refs/vibeguard/`) avant une vague de modifications ou manuellement via un bouton dans la barre de statut.
+- [x] **F1.2 — Détection de zones sensibles :** Surveillance en temps réel des fichiers critiques configurables (`.env*`, `**/auth/**`, `**/migrations/**`, `package.json`, règles RLS/Supabase, schémas Prisma/Drizzle). Une notification visuelle s'affiche dès qu'un fichier sensible est altéré.
+- [x] **F1.3 — Jauge « Blast Radius » :** Calcul en continu du volume du diff courant (fichiers modifiés, lignes ajoutées/supprimées). Passage au jaune au-delà de 5 fichiers ou 250 lignes supprimées ; passage au rouge au-delà de 10 fichiers ou 500 lignes.
+- [x] **F1.4 — Rollback en 1 clic :** Bouton accessible dans la barre de statut et le panneau latéral pour restaurer immédiatement le dernier snapshot sain, avec aperçu préalable des fichiers impactés.
 
 ### Module 2 : Radar Sécurité & Coûts (Analyse statique locale)
 
 Détecte les anti-patterns classiques du vibecoding à chaque sauvegarde, sans envoyer le code à un serveur externe.
 
-- **F2.1 — Règles de détection V1 (MVP) :**
+- [x] **F2.1 — Règles de détection V1 (MVP) :**
   - _Secrets exposés :_ Clés API (OpenAI, Stripe, Anthropic, AWS, clés privées) codées en dur ou préfixées côté client (`NEXT_PUBLIC_`, `VITE_`).
   - _Boucles de coûts :_ Appels `fetch` / SDK IA placés dans un `useEffect` sans tableau de dépendances ou avec une dépendance mutée dans la boucle.
   - _Sécurité backend basique :_ Routes API (`POST`, `PUT`, `DELETE`) sans middleware ou vérification de session détectée, CORS ouvert (`*`) avec `credentials: true`.
   - _Hygiène prod :_ `console.log` contenant des objets sensibles (`token`, `password`, `req.headers`), absence de bloc `try/catch` autour d'appels réseau critiques.
-- **F2.2 — Diagnostics pédagogiques :** Soulignement natif dans l'éditeur (rouge = critique, jaune = avertissement). Au survol (_hover_), affichage d'une carte concise : **Risque** (1 phrase) + **Impact concret** (1 phrase).
-- **F2.3 — Bouton « Générer le prompt de fix » :** Action rapide (_Quick Fix_ / ampoule) qui copie dans le presse-papiers (ou injecte dans le chat agent d'Antigravity) un prompt chirurgical incluant le fichier, la ligne, la règle enfreinte et la contrainte de ne pas toucher au reste du fichier.
+- [x] **F2.2 — Diagnostics pédagogiques :** Soulignement natif dans l'éditeur (rouge = critique, jaune = avertissement). Au survol (_hover_), affichage d'une carte concise : **Risque** (1 phrase) + **Impact concret** (1 phrase).
+- [x] **F2.3 — Bouton « Générer le prompt de fix » :** Action rapide (_Quick Fix_ / ampoule) qui copie dans le presse-papiers (ou injecte dans le chat agent d'Antigravity) un prompt chirurgical incluant le fichier, la ligne, la règle enfreinte et la contrainte de ne pas toucher au reste du fichier.
 
 ### Module 3 : Panneau latéral « Cockpit » & Checklist Pre-flight
 
 Point d'entrée unique dans la barre latérale d'Antigravity.
 
-- **F3.1 — Vue État du projet :** Résumé en un coup d'œil : statut du dernier snapshot, score _Blast Radius_, compteur d'alertes critiques/avertissements.
-- **F3.2 — Checklist _Pre-flight_ interactive :** Liste de contrôle avant mise en production (variables d'environnement séparées, limites de dépenses API configurées, tests sur état vide, sauvegarde DB active) combinant vérifications automatiques (ex. `.env` présent dans `.gitignore`) et cases à cocher manuelles.
+- [x] **F3.1 — Vue État du projet :** Résumé en un coup d'œil : statut du dernier snapshot, score _Blast Radius_, compteur d'alertes critiques/avertissements.
+- [x] **F3.2 — Checklist _Pre-flight_ interactive :** Liste de contrôle avant mise en production (variables d'environnement séparées, limites de dépenses API configurées, tests sur état vide, sauvegarde DB active) combinant vérifications automatiques (ex. `.env` présent dans `.gitignore`) et cases à cocher manuelles.
 
 ---
 
 ## 4. Hors périmètre V1 (Feuille de route V1.x & V2)
 
-- **Internationalisation (EN / FR) _(Livré en V1.1)_ :** Réglage `vibeguard.language` (`auto`, `en`, `fr`) avec dictionnaires locaux (`src/i18n/`) pour traduire les diagnostics Radar, le Cockpit, les notifications et les prompts de correction, complété par `package.nls.json` / `package.nls.fr.json`.
-- **V1.2 — Setup Guard (boutons contextuels qui disparaissent une fois configurés) :**
-  - Bouton **« Protéger `.env` dans `.gitignore` »** en 1 clic (affiché uniquement si `.env*` n'est pas encore ignoré).
-  - Générateur **`.vscode/launch.json`** en 1 clic par stack (Next.js, Vite, Node.js, Python, Extension VS Code/Antigravity) accompagné d'un mini-guide intégré (poser un breakpoint, inspecter les variables, avancer pas à pas).
-- **V1.3 — GitHub Guard :**
+- [x] **Internationalisation (EN / FR) _(Livré en V1.1)_ :** Réglage `vibeguard.language` (`auto`, `en`, `fr`) avec dictionnaires locaux (`src/i18n/`) pour traduire les diagnostics Radar, le Cockpit, les notifications et les prompts de correction, complété par `package.nls.json` / `package.nls.fr.json`.
+- [x] **V1.2 — Setup Guard _(Livré en V1.2)_ :** (boutons contextuels qui disparaissent une fois configurés) :
+  - [x] Bouton **« Protéger `.env` dans `.gitignore` »** en 1 clic (affiché uniquement si `.env*` n'est pas encore ignoré).
+  - [x] Générateur **`.vscode/launch.json`** en 1 clic par stack (Next.js, Vite, Node.js, Python, Extension VS Code/Antigravity) accompagné d'un mini-guide intégré (poser un breakpoint, inspecter les variables, avancer pas à pas).
+- [ ] **V1.3 — GitHub Guard :**
   - **Init Repo GitHub en 1 clic (Privé / Public) :**
     - _Déclenchement contextuel (Setup Guard) :_ N'apparaît dans le Cockpit que si `.git` existe et qu'aucun `remote origin` n'est configuré.
     - _Garde-fou avant push Public :_ Si l'utilisateur choisit un dépôt public, exécute d'abord les contrôles _Pre-flight_ (`.env` dans `.gitignore` + 0 secret critique détecté par le Radar) et bloque le premier `git push` avec une alerte claire en cas de risque.
     - _Implémentation :_ Via GitHub CLI (`gh repo create`) si disponible et authentifié, ou via l'API d'authentification GitHub intégrée à l'IDE.
   - Générateur de workflow CI GitHub Actions adapté aux scripts détectés dans `package.json`.
-- **V2 — Packager de debug chirurgical :** Capture automatique des erreurs terminal + dernier diff Git pour générer un prompt de débogage structuré (_Hypothèse → Cause → Correctif minimal_).
-- **V2 — Carte d'architecture vivante (Webview) :** Graphe interactif distinguant visuellement Frontend, Backend, Base de données et API externes.
-- **V2 — Synchronisation `AGENTS.md` :** Génération et mise à jour automatique des règles de projet pour l'agent IA à partir des erreurs récurrentes rencontrées par l'utilisateur.
+- [ ] **V2 — Packager de debug chirurgical :** Capture automatique des erreurs terminal + dernier diff Git pour générer un prompt de débogage structuré (_Hypothèse → Cause → Correctif minimal_).
+- [ ] **V2 — Carte d'architecture vivante (Webview) :** Graphe interactif distinguant visuellement Frontend, Backend, Base de données et API externes.
+- [ ] **V2 — Synchronisation `AGENTS.md` :** Génération et mise à jour automatique des règles de projet pour l'agent IA à partir des erreurs récurrentes rencontrées par l'utilisateur.
 
 ---
 
@@ -92,25 +92,25 @@ Point d'entrée unique dans la barre latérale d'Antigravity.
 
 _Chaque session se termine par un jalon testable dans l'Extension Development Host d'Antigravity avant de passer à la suivante, afin d'éviter toute dérive de l'agent._
 
-### Session 1 — Cadrage & Socle technique (~1 à 2 h)
+### [x] Session 1 — Cadrage & Socle technique (~1 à 2 h)
 
 - **Objectif :** Poser les rails pour l'agent et obtenir une extension qui compile et s'active proprement.
 - **Livrables :** `PRD.md`, `ARCHITECTURE.md`, `AGENTS.md`, `package.json`, `tsconfig.json`, ESLint/Prettier, `src/types.ts`, `src/config.ts`, `src/extension.ts` + intégration de `assets/icon.png`.
 - **Validation :** L'extension se lance dans la fenêtre de debug sans erreur et affiche une icône/entrée dans la barre de statut.
 
-### Session 2 — Module 1 : Filet Git & Blast Radius (~2 à 3 h)
+### [x] Session 2 — Module 1 : Filet Git & Blast Radius (~2 à 3 h)
 
 - **Objectif :** Rendre le filet de sécurité fonctionnel de bout en bout.
 - **Livrables :** `snapshotManager.ts` (snapshot auto/manuel + rollback 1 clic), `blastRadius.ts` (comptage diff + détection des chemins sensibles `.env`, `auth`, `migrations`), et indicateur temps réel dans `statusBar.ts`.
 - **Validation :** Modifier 6 fichiers + un `.env` dans un repo de test → l'alerte visuelle se déclenche et le bouton Rollback restaure proprement l'état précédent.
 
-### Session 3 — Module 2 : Moteur Radar & Quick Fix (~2 à 3 h)
+### [x] Session 3 — Module 2 : Moteur Radar & Quick Fix (~2 à 3 h)
 
 - **Objectif :** Implémenter l'analyse statique locale et la génération de prompts de correction.
 - **Livrables :** `analyzer.ts` (déclenché à la sauvegarde avec debounce 300 ms), les règles V1 (`secrets.ts`, `costLoops.ts`, `security.ts`), diagnostics éditeur avec infobulles pédagogiques, et `codeActions.ts` + `promptBuilder.ts` pour copier le prompt de fix en 1 clic.
 - **Validation :** Les fichiers pièges dans `fixtures/` déclenchent les diagnostics attendus avec action rapide fonctionnelle et 0 faux positif sur les fichiers `.safe.*`.
 
-### Session 4 — Cockpit, Calibrage & Packaging `.vsix` (~2 à 3 h)
+### [x] Session 4 — Cockpit, Calibrage & Packaging `.vsix` (~2 à 3 h)
 
 - **Objectif :** Finaliser l'interface latérale, éliminer les faux positifs et packager la V1.
 - **Livrables :** `cockpitProvider.ts` (TreeView latérale : statut snapshot, alertes groupées, checklist _Pre-flight_ mi-auto / mi-manuelle), passe de test sur 2 ou 3 vrais projets existants pour affiner les regex/AST, puis build `.vsix` (et workflow GitHub Actions optionnel pour les releases).
