@@ -43,6 +43,19 @@ describe('hookHandlers', () => {
     expect(msg).toContain('vibeguard-milestone');
   });
 
+  it('injects maintenance guidance on SessionStart when PRD.md is 100% complete', async () => {
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## MVP\n- [x] Init\n- [x] Add auth\n\nDetailed scope for the app.\n',
+      'utf8',
+    );
+    const out = await handleSessionStart({ cwd: tempDir });
+    const msg = out.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(msg).toContain('2/2 (100%)');
+    expect(msg).toContain('100% complete');
+    expect(msg).toContain('maintenance mode');
+  });
+
   it('flags destructive shell commands with force_ask and allows safe commands', async () => {
     expect(isDestructiveShellCommand('git push --force origin main')).not.toBeNull();
     expect(isDestructiveShellCommand('git push --force-with-lease origin feat/x')).toBeNull();

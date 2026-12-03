@@ -120,6 +120,11 @@ export const enMessages = {
   'github.repo.created': 'VibeGuard: GitHub repository created and pushed ({url}).',
   'github.repo.openUrl': 'Open on GitHub',
   'github.repo.failed': 'VibeGuard: GitHub repository creation failed ({error}).',
+  'github.repo.emailPrivacyPrompt':
+    'GitHub blocked the push because your local Git email is private (GH007). Switch local Git user.email to "{email}", update the initial commit, and retry the push?',
+  'github.repo.emailPrivacyFixBtn': 'Use Noreply & Retry Push',
+  'github.repo.emailPrivacyManual':
+    'VibeGuard: GitHub blocked the push because your commit email is private (GH007). Set a @users.noreply.github.com email in Git or review https://github.com/settings/emails, then push manually.',
   'github.workflow.noScripts':
     'VibeGuard: no CI scripts (typecheck, lint, test, build) found in package.json.',
   'github.workflow.overwriteConfirm':

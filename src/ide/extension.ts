@@ -50,6 +50,8 @@ import {
 } from '../core/setup/debugConfig';
 import { protectEnvInGitignore } from '../core/setup/envGuard';
 import {
+  buildGithubNoreplyEmail,
+  isGithubEmailPrivacyError,
   isValidRepoSlug,
   normalizeRepoSlug,
   selectGithubCreationStrategy,
@@ -848,15 +850,27 @@ export function activate(context: vscode.ExtensionContext): void {
         let repoUrl = '';
         let securityTransport: GithubApiTransport | null = null;
         if (strategy === 'gh-cli') {
-          const visibilityFlag = visibilityPick.isPrivate ? '--private' : '--public';
-          const { stdout } = await execFileAsync(
-            'gh',
-            ['repo', 'create', slug, visibilityFlag, '--source=.', '--remote=origin', '--push'],
-            { cwd: workspaceRoot, timeout: 30_000 },
-          );
-          const urlMatch = /https:\/\/github\.com\/[^\s]+/.exec(stdout);
-          repoUrl = urlMatch ? urlMatch[0] : `https://github.com/${slug}`;
           securityTransport = createGhCliTransport(workspaceRoot);
+          const visibilityFlag = visibilityPick.isPrivate ? '--private' : '--public';
+          try {
+            const { stdout } = await execFileAsync(
+              'gh',
+              ['repo', 'create', slug, visibilityFlag, '--source=.', '--remote=origin', '--push'],
+              { cwd: workspaceRoot, timeout: 30_000 },
+            );
+            const urlMatch = /https:\/\/github\.com\/[^\s]+/.exec(stdout);
+            repoUrl = urlMatch ? urlMatch[0] : `https://github.com/${slug}`;
+          } catch (createErr: unknown) {
+            const errMsg = createErr instanceof Error ? createErr.message : String(createErr);
+            if (!isGithubEmailPrivacyError(errMsg)) {
+              throw createErr;
+            }
+            const recovered = await tryRecoverGh007Push(workspaceRoot, securityTransport);
+            if (!recovered) {
+              return;
+            }
+            repoUrl = (await gitClient.getRemoteOriginUrl()) ?? `https://github.com/${slug}`;
+          }
         } else if (ideSession) {
           const response = await fetch('https://api.github.com/user/repos', {
             method: 'POST',
@@ -881,12 +895,19 @@ export function activate(context: vscode.ExtensionContext): void {
           if (!payload.clone_url) {
             throw new Error('Missing clone_url in GitHub API response.');
           }
+          securityTransport = createFetchGithubTransport(ideSession.accessToken);
           const pushRes = await gitClient.addRemoteAndPush(payload.clone_url, 'main');
           if (!pushRes.ok) {
-            throw new Error(pushRes.stderr || pushRes.errorMessage || 'git push failed');
+            const pushErr = pushRes.stderr || pushRes.errorMessage || 'git push failed';
+            if (!isGithubEmailPrivacyError(pushErr)) {
+              throw new Error(pushErr);
+            }
+            const recovered = await tryRecoverGh007Push(workspaceRoot, securityTransport);
+            if (!recovered) {
+              return;
+            }
           }
           repoUrl = payload.html_url ?? payload.clone_url;
-          securityTransport = createFetchGithubTransport(ideSession.accessToken);
         }
 
         // Automatically configure native GitHub security + Dependabot after repo creation
@@ -1374,4 +1395,71 @@ export function activate(context: vscode.ExtensionContext): void {
 export function deactivate(): void {
   outputChannel?.dispose();
   outputChannel = undefined;
+}
+
+/**
+ * Attempts to recover from a GitHub GH007 private-email push rejection by
+ * switching the local Git email to the user's GitHub noreply address,
+ * re-authoring a single initial commit, and retrying the push.
+ */
+async function tryRecoverGh007Push(
+  workspaceRoot: string,
+  transport: GithubApiTransport,
+): Promise<boolean> {
+  let noreplyEmail: string | null = null;
+  try {
+    const userRes = await transport.request('GET', '/user');
+    if (userRes.ok) {
+      const parsed = JSON.parse(userRes.bodyText) as { id?: unknown; login?: unknown };
+      if (
+        (typeof parsed.id === 'number' || typeof parsed.id === 'string') &&
+        typeof parsed.login === 'string' &&
+        parsed.login.trim().length > 0
+      ) {
+        noreplyEmail = buildGithubNoreplyEmail(parsed.id, parsed.login);
+      }
+    }
+  } catch {
+    noreplyEmail = null;
+  }
+
+  let commitCount = 0;
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-list', '--count', 'HEAD'], {
+      cwd: workspaceRoot,
+      timeout: 5_000,
+    });
+    commitCount = Number.parseInt(stdout.trim(), 10) || 0;
+  } catch {
+    commitCount = 0;
+  }
+
+  if (!noreplyEmail || commitCount !== 1) {
+    void vscode.window.showWarningMessage(t('github.repo.emailPrivacyManual'));
+    return false;
+  }
+
+  const fixBtn = t('github.repo.emailPrivacyFixBtn');
+  const choice = await vscode.window.showWarningMessage(
+    t('github.repo.emailPrivacyPrompt', { email: noreplyEmail }),
+    { modal: true },
+    fixBtn,
+  );
+  if (choice !== fixBtn) {
+    return false;
+  }
+
+  await execFileAsync('git', ['config', 'user.email', noreplyEmail], {
+    cwd: workspaceRoot,
+    timeout: 5_000,
+  });
+  await execFileAsync('git', ['commit', '--amend', '--reset-author', '--no-edit'], {
+    cwd: workspaceRoot,
+    timeout: 10_000,
+  });
+  await execFileAsync('git', ['push', '-u', 'origin', 'HEAD'], {
+    cwd: workspaceRoot,
+    timeout: 30_000,
+  });
+  return true;
 }

@@ -167,7 +167,12 @@ function render(): void {
           ${
             prd.nextTask
               ? `<button type="button" class="btn btn-secondary" data-send-msg="milestone">Plan Next Milestone (/plan)</button>`
-              : ''
+              : snap.phase !== 'empty-folder' &&
+                  snap.phase !== 'needs-kickoff' &&
+                  prd.total > 0 &&
+                  prd.done >= prd.total
+                ? `<button type="button" class="btn btn-secondary" data-send-msg="new-iteration">Start New Iteration (Update PRD.md)</button>`
+                : ''
           }
         </div>
       </section>`
@@ -222,7 +227,13 @@ function render(): void {
         <span class="pill">${prd.total > 0 ? `${prd.done}/${prd.total} (${prd.percent}%)` : snap.docHealth.docs['PRD.md'].status}</span>
       </div>
       ${prd.total > 0 ? `<div class="track"><div class="fill fill-ok" style="width:${prd.percent}%"></div></div>` : ''}
-      ${prd.nextTask ? `<div class="muted next-task">Next: ${escapeHtml(prd.nextTask)}</div>` : ''}
+      ${
+        prd.nextTask
+          ? `<div class="muted next-task">Next: ${escapeHtml(prd.nextTask)}</div>`
+          : prd.total > 0 && prd.done >= prd.total
+            ? '<div class="muted next-task">All milestones completed</div>'
+            : ''
+      }
       <div class="doc-pills">${docEntries.join('')}</div>
     </section>
 
@@ -343,7 +354,9 @@ function bindListeners(snap: CockpitUiState): void {
       const text =
         kind === 'kickoff'
           ? 'Use the vibeguard-kickoff skill to frame this project (PRD.md, ARCHITECTURE.md, README.md) before writing code.'
-          : `/plan Implement the next PRD.md task: ${snap.docHealth.prdProgress.nextTask ?? ''}`;
+          : kind === 'new-iteration'
+            ? '/plan Propose and add the next milestone to PRD.md before implementing new features.'
+            : `/plan Implement the next PRD.md task: ${snap.docHealth.prdProgress.nextTask ?? ''}`;
       void app.sendMessage({
         role: 'user',
         content: [{ type: 'text', text }],

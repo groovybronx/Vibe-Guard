@@ -36,3 +36,18 @@ export function selectGithubCreationStrategy(
   }
   return 'none';
 }
+
+/**
+ * Detects GitHub's GH007 push rejection caused by private email privacy settings.
+ */
+export function isGithubEmailPrivacyError(errorMessage: string): boolean {
+  const lower = errorMessage.toLowerCase();
+  return lower.includes('gh007') || lower.includes('email privacy restrictions');
+}
+
+/**
+ * Builds a standard GitHub noreply email address from a user ID and login.
+ */
+export function buildGithubNoreplyEmail(userId: number | string, login: string): string {
+  return `${String(userId).trim()}+${login.trim()}@users.noreply.github.com`;
+}

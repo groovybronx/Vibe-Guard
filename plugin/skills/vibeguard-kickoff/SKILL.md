@@ -17,7 +17,7 @@ Never jump straight into generating application code from a vague prompt. Establ
 2. **Run a concise scoping interview** (3 to 6 short questions, or use `/grill-me` if available):
    - Core problem & target user
    - Minimum Viable Product (MVP) features (max 3–5)
-   - Preferred stack / language / database (or propose the simplest standard option)
+   - Preferred stack / language / database (or propose the best option)
    - Deployment target & auth needs
 3. **Create structured foundation documents** and ask the user to confirm them before coding:
    - **`PRD.md`**: Problem statement, MVP scope, and numbered milestones with `- [ ]` checkboxes so progress is trackable.

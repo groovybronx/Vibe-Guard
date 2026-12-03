@@ -90,3 +90,33 @@ src/
 - [x] Exposer les commandes et l'état de `src/core/` via un serveur MCP local (`plugin/mcp_config.json` + `plugin/dist/mcp-server.cjs`) et une **MCP App** (`ui://vibeguard/cockpit.html`, entrypoints `aux_pane` et `global`).
 - [x] Unifier le parcours progressif Étapes 0 → 4 dans la MCP App (dialogue direct avec la conversation Antigravity via `sendMessage`, sans copier-coller).
 - [x] Conserver l'extension `.vsix` dédiée aux avantages éditeur natifs (`StatusBar`, `Diagnostics`, `Hover`, `vscode.git`, `launch.json`) en parallèle de la MCP App pendant la validation terrain (Option A).
+
+---
+
+## 6. Roadmap v2.1 — Consolidation UX, Docs & Workflow Git
+
+### Jalon 5 — Correctifs rapides (UI & fin de PRD)
+
+- [x] Corriger la barre de progression `PRD COMPASS & DOCS` dans `src/ide/ui/dashboardViewProvider.ts` (remplacer le `style="width:..."` bloqué par la CSP `style-src 'nonce-...'` par une classe `.prd-fill` dans `<style nonce="...">`).
+- [x] Gérer proprement l'état « PRD terminé à 100 % » (`done === total`) dans `handleSessionStart` (`src/core/plugin/hookHandlers.ts`) et dans la MCP App (`src/plugin/mcp/app/cockpitApp.ts`) : basculer en mode maintenance / nouvelle itération au lieu d'injecter une tâche vide.
+- [x] Gérer la rejection GitHub `GH007` (email privé) lors de la création/push de dépôt dans `src/ide/extension.ts` et `src/core/setup/githubGuard.ts` (bascule guidée vers `@users.noreply.github.com` et reprise du push).
+
+### Jalon 6 — Refonte Setup Guard (Accordéon) & suppression Pre-flight
+
+- [ ] Transformer **Setup Guard** (`src/ide/ui/dashboardModel.ts`, `src/ide/ui/dashboardViewProvider.ts`, `src/plugin/mcp/app/cockpitApp.ts`) en cartes accordéon avec détection granulaire de chaque sous-élément, puces de statut individuelles et bouton **Installer** ciblé sur les éléments manquants (tout en conservant l'action globale idempotente).
+- [ ] Supprimer la vue redondante `Pre-flight Checklist` (`src/ide/ui/preflight.ts`, `package.json`) en migrant ses checks automatiques dans Setup Guard et en retirant les 4 items manuels hérités de la v1.
+- [ ] Afficher le terminal VS Code intégré (`createTerminal` + `show()`) lorsque VibeGuard exécute des installations ou commandes CLI visibles pour l'utilisateur (ex. `lefthook`, `gitleaks`, `gh`).
+
+### Jalon 7 — Standards documentaires, `AGENTS.md` & Skill Git/Release Flow
+
+- [ ] Définir des templates / schémas Markdown canoniques pour `PRD.md` (jalons `- [ ]` obligatoires), `ARCHITECTURE.md`, `README.md` et `AGENTS.md` dans `plugin/skills/vibeguard-kickoff/SKILL.md` avec validation structurelle minimale dans `src/core/docs/docHealth.ts`.
+- [ ] Maintenir `AGENTS.md` synchronisé au même titre que `PRD.md`, `ARCHITECTURE.md` et `README.md` (`vibeguard-kickoff`, `vibeguard-milestone`, hook `Stop` dans `src/core/plugin/hookHandlers.ts`) et rendre `src/core/agents/agentsSync.ts` polyglotte via `StackProfile`.
+- [ ] Créer un skill dédié `vibeguard-git-flow` (`plugin/skills/`, `plugin/rules/AGENTS.md`, rappel doux `PreToolUse` si édition directe sur `main` avec remote `origin`) couvrant le choix du préfixe de branche selon l'action (`feat/`, `fix/`, `debug/`, `docs/`, `refactor/`, `chore/`), les bonnes pratiques Conventional Commits / `release-please`, les PR, le Squash & Merge et la resynchronisation locale post-merge.
+- [ ] Créer un skill léger `vibeguard-security-review` (`plugin/skills/`) ciblant les angles morts BaaS/API avant PR ou mise en prod (Supabase RLS, IDOR/ownership sur routes mutatives, validation d'entrées Zod, signature webhooks Stripe) tout en restant un rail léger et transparent.
+
+### Jalon 8 — CI/CD sans doublons, Hygiène & Rebranding OneVibe
+
+- [ ] Rationaliser les workflows GitHub Actions (`.github/workflows/ci.yml`, `release-please.yml`, `release.yml`) pour éviter les déclenchements en double (avant PR / sur PR / post-merge / sur tag) et intégrer `npm audit --audit-level=high` + vérification du packaging `.vsix` / plugin.
+- [ ] Trancher l'hygiène Git des artefacts générés (`dist/`, `plugin/dist/`) entre suivi versionné et génération exclusive en CI/release.
+- [ ] Effectuer la recette terrain complète du binôme Plugin (`plugin/`) + Extension (`.vsix`) dans Antigravity IDE, Antigravity 2.0 et `agy` CLI.
+- [ ] Préparer le rebranding public vers **OneVibe** (_"Start and develop your project with solid rails"_), en vérifiant la disponibilité sur Open VSX / VS Code Marketplace et en mettant à jour les manifests et la documentation publique avant publication.
