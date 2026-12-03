@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.1](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.11.0...vibeguard-antigravity-v0.11.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* resolve PRD progress bar CSP, 100% completion state, and GH007 push recovery ([#4](https://github.com/groovybronx/Vibe-Guard/issues/4)) ([f9fc402](https://github.com/groovybronx/Vibe-Guard/commit/f9fc4029dc149a024e44582f184cb32c222bcfab))
+
 ## [0.11.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.10.0...vibeguard-antigravity-v0.11.0) (2026-12-03)
 
 
