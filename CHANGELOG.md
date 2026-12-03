@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.10.0...vibeguard-antigravity-v0.11.0) (2026-12-03)
+
+
+### Features
+
+* release VibeGuard v2 (MCP App Cockpit & Antigravity Plugin) ([9184020](https://github.com/groovybronx/Vibe-Guard/commit/918402069ffefd446ca3a4c81b81e6b16c65ff40))
+
 ## [0.10.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.9.0...vibeguard-antigravity-v0.10.0) (2026-12-03)
 
 
