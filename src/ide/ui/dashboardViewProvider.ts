@@ -249,6 +249,13 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
     .blast-fill.level-warning { background: var(--vscode-editorWarning-foreground, #fbbf24); }
     .blast-fill.level-critical { background: var(--vscode-testing-iconFailed, #f87171); }
     .blast-fill.level-inactive { background: var(--vscode-descriptionForeground); }
+    .prd-fill {
+      height: 100%;
+      width: ${state.prdCompass.percent}%;
+      border-radius: 999px;
+      transition: width 180ms ease;
+      background: var(--vscode-testing-iconPassed, #34d399);
+    }
     .muted {
       font-size: 11px;
       color: var(--vscode-descriptionForeground);
@@ -504,7 +511,7 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
       <span class="section-title">${escapeHtml(t('dashboard.prd.title'))}</span>
       <span class="status-pill level-ok">${escapeHtml(prdBadgeText)}</span>
     </div>
-    ${state.prdCompass.total > 0 ? `<div class="blast-track"><div class="blast-fill level-ok" style="width:${state.prdCompass.percent}%;"></div></div>` : ''}
+    ${state.prdCompass.total > 0 ? `<div class="blast-track"><div class="prd-fill"></div></div>` : ''}
     ${prdNextHtml}
     <div class="doc-pills">${docPillsHtml}</div>
   </section>

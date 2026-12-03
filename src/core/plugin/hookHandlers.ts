@@ -204,6 +204,17 @@ export async function handleSessionStart(
     lines.push(
       'Guidance: If the user starts with a broad or vague idea, use the `vibeguard-kickoff` skill to frame PRD.md, ARCHITECTURE.md, and README.md before writing application code.',
     );
+  } else if (health.prdProgress.total > 0 && health.prdProgress.done >= health.prdProgress.total) {
+    lines.push(
+      'Guidance: PRD.md is 100% complete. Stay in maintenance mode or use `/plan` to add a new milestone to PRD.md before building major new features.',
+    );
+  } else if (
+    health.prdProgress.total > 0 &&
+    health.prdProgress.done >= health.prdProgress.total
+  ) {
+    lines.push(
+      'Guidance: PRD.md is 100% complete. Stay in maintenance mode or use `/plan` to add a new milestone to PRD.md before building major new features.',
+    );
   } else {
     lines.push(
       'Guidance: Use `/plan` (and the `vibeguard-milestone` skill) before implementing the next PRD.md milestone, and keep PRD.md checkboxes updated.',

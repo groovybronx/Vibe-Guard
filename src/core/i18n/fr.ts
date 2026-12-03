@@ -124,6 +124,11 @@ export const frMessages: Messages = {
   'github.repo.created': 'VibeGuard : dépôt GitHub créé et poussé ({url}).',
   'github.repo.openUrl': 'Ouvrir sur GitHub',
   'github.repo.failed': 'VibeGuard : échec de création du dépôt GitHub ({error}).',
+  'github.repo.emailPrivacyPrompt':
+    'GitHub a bloqué le push car votre email Git local est privé (GH007). Basculer le git user.email local sur « {email} », ré-signer le commit initial et relancer le push ?',
+  'github.repo.emailPrivacyFixBtn': 'Utiliser noreply & Relancer',
+  'github.repo.emailPrivacyManual':
+    'VibeGuard : GitHub a bloqué le push car l’email des commits est privé (GH007). Configurez un email @users.noreply.github.com (https://github.com/settings/emails) puis poussez manuellement.',
   'github.workflow.noScripts':
     'VibeGuard : aucun script CI (typecheck, lint, test, build) trouvé dans package.json.',
   'github.workflow.overwriteConfirm':
