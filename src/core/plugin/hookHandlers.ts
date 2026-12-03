@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { inspectWorkspaceDocHealth } from '../docs/docHealth';
 import { GitClient } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
+import { recordActiveWorkspace, resolvePluginDataDir } from './workspaceStore';
 
 export interface CommonHookInput {
   conversationId?: string;
@@ -88,6 +89,31 @@ export function resolveWorkspaceDir(input: CommonHookInput): string {
   return process.cwd();
 }
 
+function hasExplicitWorkspace(input: CommonHookInput): boolean {
+  const hasCwd = typeof input.cwd === 'string' && input.cwd.trim().length > 0;
+  const firstWorkspace = input.workspacePaths?.[0];
+  const hasWsPath = typeof firstWorkspace === 'string' && firstWorkspace.trim().length > 0;
+  return hasCwd || hasWsPath;
+}
+
+async function persistHookWorkspace(
+  input: CommonHookInput,
+  workspaceRoot: string,
+  dataDir?: string,
+): Promise<void> {
+  if (!hasExplicitWorkspace(input)) {
+    return;
+  }
+  try {
+    const targetDataDir = dataDir ?? resolvePluginDataDir([], process.env);
+    await recordActiveWorkspace(targetDataDir, workspaceRoot, {
+      pluginRoot: process.env.PLUGIN_ROOT,
+    });
+  } catch (error: unknown) {
+    process.stderr.write(`[VibeGuard] Failed to persist active workspace: ${String(error)}\n`);
+  }
+}
+
 /**
  * Detects destructive Git/filesystem commands that should always require explicit confirmation.
  */
@@ -147,8 +173,12 @@ export function isDocumentationOrConfigPath(filePath: string): boolean {
 /**
  * Handles Antigravity `SessionStart` hook: injects deterministic workspace state & PRD guidance.
  */
-export async function handleSessionStart(input: CommonHookInput): Promise<SessionStartOutput> {
+export async function handleSessionStart(
+  input: CommonHookInput,
+  options?: { dataDir?: string },
+): Promise<SessionStartOutput> {
   const workspaceRoot = resolveWorkspaceDir(input);
+  await persistHookWorkspace(input, workspaceRoot, options?.dataDir);
   const health = await inspectWorkspaceDocHealth(workspaceRoot);
 
   const stackNames = health.stacks.all.map((s) => s.displayName).join(', ');
@@ -243,11 +273,17 @@ async function tryAutoSnapshotWithCooldown(
  */
 export async function handlePreToolUse(
   input: PreToolUseInput,
-  options?: { autoSnapshotCooldownMs?: number; stateFilePath?: string; now?: number },
+  options?: {
+    autoSnapshotCooldownMs?: number;
+    stateFilePath?: string;
+    now?: number;
+    dataDir?: string;
+  },
 ): Promise<PreToolUseOutput> {
   const toolName = input.toolCall?.name ?? '';
   const args = input.toolCall?.args ?? {};
   const workspaceRoot = resolveWorkspaceDir(input);
+  await persistHookWorkspace(input, workspaceRoot, options?.dataDir);
 
   if (toolName === 'run_command') {
     const cmdLine = String(args.CommandLine ?? args.commandLine ?? args.command ?? '');
@@ -291,7 +327,13 @@ export async function handlePreToolUse(
  * Reminds the agent to verify checks and update `PRD.md` if source code changed
  * without touching `PRD.md` yet. Strictly prevents infinite loops.
  */
-export async function handleStop(input: StopInput): Promise<StopOutput> {
+export async function handleStop(
+  input: StopInput,
+  options?: { dataDir?: string },
+): Promise<StopOutput> {
+  const workspaceRoot = resolveWorkspaceDir(input);
+  await persistHookWorkspace(input, workspaceRoot, options?.dataDir);
+
   if (input.continuationActive === true) {
     return { decision: 'allow' };
   }
@@ -302,7 +344,6 @@ export async function handleStop(input: StopInput): Promise<StopOutput> {
     return { decision: 'allow' };
   }
 
-  const workspaceRoot = resolveWorkspaceDir(input);
   const git = new GitClient(workspaceRoot);
   if (!(await git.isRepository())) {
     return { decision: 'allow' };

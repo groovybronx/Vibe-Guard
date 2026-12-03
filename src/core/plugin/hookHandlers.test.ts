@@ -10,6 +10,7 @@ import {
   isDestructiveShellCommand,
   isDocumentationOrConfigPath,
 } from './hookHandlers';
+import { loadWorkspaceRegistry } from './workspaceStore';
 
 describe('hookHandlers', () => {
   let tempDir: string;
@@ -110,5 +111,14 @@ describe('hookHandlers', () => {
       fullyIdle: true,
     });
     expect(secondStop.decision).toBe('allow');
+  });
+
+  it('persists active workspace into plugin dataDir on SessionStart', async () => {
+    const dataDir = path.join(tempDir, '.vg-data');
+    await handleSessionStart({ workspacePaths: [tempDir] }, { dataDir });
+
+    const registry = await loadWorkspaceRegistry(dataDir);
+    expect(registry.activeWorkspace).toBe(path.resolve(tempDir));
+    expect(registry.recentWorkspaces).toContain(path.resolve(tempDir));
   });
 });

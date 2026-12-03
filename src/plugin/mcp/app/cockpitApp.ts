@@ -3,15 +3,28 @@ import { App, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextp
 import { z } from 'zod';
 import type { CockpitActionResult, CockpitSnapshot } from '../../../core/cockpit/cockpitService';
 
+interface CockpitUiState extends CockpitSnapshot {
+  workspaceResolved?: boolean;
+  availableWorkspaces?: string[];
+}
+
+interface CockpitActionUiResult extends CockpitActionResult {
+  workspaceResolved?: boolean;
+  availableWorkspaces?: string[];
+  snapshot: CockpitUiState;
+}
+
 const TogglePaneResponseSchema = z.object({ isError: z.boolean().optional() }).passthrough();
 
 const app = new App({ name: 'VibeGuard Cockpit', version: '0.10.0' }, {});
 
-let currentSnapshot: CockpitSnapshot | null = null;
+let currentSnapshot: CockpitUiState | null = null;
 let statusNotice: { text: string; isError: boolean } | null = null;
 let canMessage = false;
 let isBusy = false;
 let confirmRollback = false;
+let pinnedWorkspace: string | null = null;
+let showWorkspacePicker = false;
 
 function escapeHtml(value: string): string {
   return value
@@ -22,7 +35,7 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function isCockpitSnapshot(value: unknown): value is CockpitSnapshot {
+function isCockpitSnapshot(value: unknown): value is CockpitUiState {
   return Boolean(
     value &&
     typeof value === 'object' &&
@@ -32,7 +45,7 @@ function isCockpitSnapshot(value: unknown): value is CockpitSnapshot {
   );
 }
 
-function isCockpitActionResult(value: unknown): value is CockpitActionResult {
+function isCockpitActionResult(value: unknown): value is CockpitActionUiResult {
   return Boolean(
     value &&
     typeof value === 'object' &&
@@ -40,6 +53,17 @@ function isCockpitActionResult(value: unknown): value is CockpitActionResult {
     'message' in value &&
     'snapshot' in value,
   );
+}
+
+function formatCompactPath(fullPath: string): string {
+  if (!fullPath) {
+    return 'No active workspace';
+  }
+  const match = /^\/Users\/[^/]+(\/.*)$/.exec(fullPath);
+  if (match?.[1]) {
+    return `~${match[1]}`;
+  }
+  return fullPath;
 }
 
 function renderLoading(message = 'Loading VibeGuard Cockpit...'): void {
@@ -61,9 +85,65 @@ function render(): void {
   }
 
   const snap = currentSnapshot;
+  const isResolved = snap.workspaceResolved !== false && snap.workspaceRoot.length > 0;
+  const availableWorkspaces = snap.availableWorkspaces ?? [];
   const prd = snap.docHealth.prdProgress;
   const blast = snap.blastRadius;
   const blastLevel = !snap.isGitRepo || !blast ? 'inactive' : blast.level;
+
+  const noticeHtml = statusNotice
+    ? `<div class="notice ${statusNotice.isError ? 'notice-error' : 'notice-ok'}">${escapeHtml(statusNotice.text)}</div>`
+    : '';
+
+  const pickerHtml =
+    showWorkspacePicker || !isResolved
+      ? `<section class="card switcher-bar">
+          <div class="row-between">
+            <span class="section-title">Workspace</span>
+            ${
+              pinnedWorkspace
+                ? '<button type="button" class="btn btn-secondary btn-sm" id="btn-ws-auto">Auto</button>'
+                : ''
+            }
+          </div>
+          ${
+            availableWorkspaces.length > 0
+              ? `<select id="select-ws" class="select-ws">
+                  ${availableWorkspaces
+                    .map(
+                      (ws) =>
+                        `<option value="${escapeHtml(ws)}" ${ws === snap.workspaceRoot ? 'selected' : ''}>${escapeHtml(formatCompactPath(ws))}</option>`,
+                    )
+                    .join('')}
+                </select>`
+              : ''
+          }
+          <div class="ws-input-row">
+            <input id="input-ws-path" class="input-text" type="text" placeholder="/path/to/project" value="${escapeHtml(snap.workspaceRoot)}" />
+            <button type="button" class="btn btn-primary btn-sm" id="btn-ws-load" ${isBusy ? 'disabled' : ''}>Load</button>
+          </div>
+        </section>`
+      : '';
+
+  if (!isResolved) {
+    root.innerHTML = `
+      <header class="header">
+        <div>
+          <div class="title">VibeGuard Cockpit</div>
+          <div class="path-sub">No active workspace detected</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh" ${isBusy ? 'disabled' : ''}>Refresh</button>
+      </header>
+      ${noticeHtml}
+      <section class="card">
+        <div class="section-title">Select Workspace</div>
+        <div class="muted">Start a prompt in your workspace or select/enter your project path below.</div>
+      </section>
+      ${pickerHtml}
+    `;
+    bindListeners(snap);
+    return;
+  }
 
   const docEntries = (['PRD.md', 'ARCHITECTURE.md', 'README.md', 'AGENTS.md'] as const).map(
     (fileName) => {
@@ -74,10 +154,6 @@ function render(): void {
   );
 
   const stackChips = snap.stacks.map((s) => `<span class="chip">${escapeHtml(s)}</span>`).join('');
-
-  const noticeHtml = statusNotice
-    ? `<div class="notice ${statusNotice.isError ? 'notice-error' : 'notice-ok'}">${escapeHtml(statusNotice.text)}</div>`
-    : '';
 
   const agentActionsHtml = canMessage
     ? `<section class="card">
@@ -124,16 +200,21 @@ function render(): void {
   root.innerHTML = `
     <header class="header">
       <div>
-        <div class="title">${escapeHtml(snap.projectName)}</div>
+        <div class="title" title="${escapeHtml(snap.workspaceRoot)}">${escapeHtml(snap.projectName)}</div>
+        <div class="path-sub" title="${escapeHtml(snap.workspaceRoot)}">${escapeHtml(formatCompactPath(snap.workspaceRoot))}</div>
         <div class="chips">
           <span class="pill pill-phase">${escapeHtml(snap.phase)}</span>
           ${stackChips}
         </div>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh" ${isBusy ? 'disabled' : ''}>Refresh</button>
+      <div class="header-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-ws-toggle" ${isBusy ? 'disabled' : ''}>Switch</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh" ${isBusy ? 'disabled' : ''}>Refresh</button>
+      </div>
     </header>
 
     ${noticeHtml}
+    ${pickerHtml}
 
     <section class="card">
       <div class="row-between">
@@ -172,9 +253,46 @@ function render(): void {
   bindListeners(snap);
 }
 
-function bindListeners(snap: CockpitSnapshot): void {
+function bindListeners(snap: CockpitUiState): void {
   document.getElementById('btn-refresh')?.addEventListener('click', () => {
     void refreshState();
+  });
+
+  document.getElementById('btn-ws-toggle')?.addEventListener('click', () => {
+    showWorkspacePicker = !showWorkspacePicker;
+    render();
+  });
+
+  document.getElementById('btn-ws-auto')?.addEventListener('click', () => {
+    pinnedWorkspace = null;
+    showWorkspacePicker = false;
+    void refreshState();
+  });
+
+  const selectWs = document.getElementById('select-ws') as HTMLSelectElement | null;
+  selectWs?.addEventListener('change', () => {
+    if (selectWs.value) {
+      pinnedWorkspace = selectWs.value;
+      showWorkspacePicker = false;
+      void refreshState();
+    }
+  });
+
+  const loadCustomWorkspace = (): void => {
+    const input = document.getElementById('input-ws-path') as HTMLInputElement | null;
+    const candidate = input?.value.trim() ?? '';
+    if (candidate) {
+      pinnedWorkspace = candidate;
+      showWorkspacePicker = false;
+      void refreshState();
+    }
+  };
+
+  document.getElementById('btn-ws-load')?.addEventListener('click', loadCustomWorkspace);
+  document.getElementById('input-ws-path')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      loadCustomWorkspace();
+    }
   });
 
   document.getElementById('btn-rollback')?.addEventListener('click', () => {
@@ -240,7 +358,7 @@ async function refreshState(): Promise<void> {
   try {
     const result = await app.callServerTool({
       name: 'vibeguard_app_refresh',
-      arguments: currentSnapshot ? { workspacePath: currentSnapshot.workspaceRoot } : {},
+      arguments: pinnedWorkspace ? { workspacePath: pinnedWorkspace } : {},
     });
     if (isCockpitSnapshot(result.structuredContent)) {
       currentSnapshot = result.structuredContent;
@@ -258,10 +376,13 @@ async function runAction(action: string): Promise<void> {
   isBusy = true;
   render();
   try {
+    const targetWorkspace =
+      pinnedWorkspace ??
+      (currentSnapshot?.workspaceRoot ? currentSnapshot.workspaceRoot : undefined);
     const result = await app.callServerTool({
       name: 'vibeguard_app_action',
       arguments: {
-        ...(currentSnapshot ? { workspacePath: currentSnapshot.workspaceRoot } : {}),
+        ...(targetWorkspace ? { workspacePath: targetWorkspace } : {}),
         action,
       },
     });

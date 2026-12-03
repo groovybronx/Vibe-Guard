@@ -45,7 +45,26 @@ async function main() {
       gap: 8px;
       margin-bottom: 10px;
     }
+    .header-actions { display: flex; gap: 4px; flex-shrink: 0; }
     .title { font-size: 15px; font-weight: 700; }
+    .path-sub {
+      font-size: 11px;
+      color: var(--color-text-secondary, #9aa4b5);
+      word-break: break-all;
+      margin-top: 2px;
+    }
+    .switcher-bar { display: flex; flex-direction: column; gap: 6px; }
+    .ws-input-row { display: flex; gap: 6px; }
+    .input-text, .select-ws {
+      width: 100%;
+      padding: 5px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-family: inherit;
+      background: var(--color-background-primary, #111318);
+      color: var(--color-text-primary, #eef1f7);
+      border: 1px solid var(--color-border-primary, rgba(127, 127, 127, 0.3));
+    }
     .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
     .chip, .pill {
       display: inline-block;

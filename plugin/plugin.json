@@ -1,5 +1,14 @@
 {
   "name": "vibeguard",
+  "displayName": "VibeGuard",
+  "description": "Active project guardrail and workflow cockpit for AI-assisted coding: PRD framing, plan-first milestones, polyglot pro setup, and isolated Git snapshots.",
+  "version": "2.0.0",
   "author": "groovybronx",
-  "repository": "https://github.com/groovybronx/Vibe-Guard"
+  "repository": "https://github.com/groovybronx/Vibe-Guard",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open the VibeGuard Cockpit for this project",
+    "Frame this project idea with vibeguard-kickoff before coding",
+    "Plan the next PRD.md milestone with /plan"
+  ]
 }
