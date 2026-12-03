@@ -159,7 +159,7 @@ export const enMessages = {
   'cockpit.action.createSnapshot': 'Create snapshot',
   'cockpit.action.rollbackSnapshot': 'Rollback to snapshot',
   'cockpit.radar.clean': 'No active alerts',
-  'cockpit.radar.cleanDesc': 'Open or save a file to analyze',
+  'cockpit.radar.cleanDesc': 'Save a file to scan',
   'cockpit.radar.fileDesc': '{count} alert(s)',
   'cockpit.radar.openLine': 'Open at alert line',
   'cockpit.preflight.autoBadge': 'Auto',
@@ -168,19 +168,19 @@ export const enMessages = {
   'cockpit.preflight.toggleTooltip': 'Click to toggle',
 
   // Pre-flight items
-  'preflight.auto.git.label': 'Git repository initialized',
+  'preflight.auto.git.label': 'Git repository active',
   'preflight.auto.git.pass': 'Git repository active',
   'preflight.auto.git.fail': 'Initialize Git to enable snapshots and Blast Radius',
-  'preflight.auto.gitignore.label': '.env excluded in .gitignore',
+  'preflight.auto.gitignore.label': '.env in .gitignore',
   'preflight.auto.gitignore.pass': '.env files are excluded from Git tracking',
   'preflight.auto.gitignore.fail': 'Add .env* to .gitignore to prevent secret leaks',
-  'preflight.auto.secrets.label': 'No critical secrets detected by Radar',
+  'preflight.auto.secrets.label': 'No Radar secrets',
   'preflight.auto.secrets.pass': 'No active critical key or secret leak',
   'preflight.auto.secrets.fail': '{count} critical secret(s) detected',
-  'preflight.manual.envSeparated': 'Environment variables separated (dev / prod)',
-  'preflight.manual.apiSpendLimits': 'API spending limits configured',
-  'preflight.manual.emptyStateTests': 'Empty-state tests completed',
-  'preflight.manual.dbBackupActive': 'Database backup active',
+  'preflight.manual.envSeparated': 'Env vars split (dev/prod)',
+  'preflight.manual.apiSpendLimits': 'API spending limits',
+  'preflight.manual.emptyStateTests': 'Empty-state tests',
+  'preflight.manual.dbBackupActive': 'Database backup',
 
   // Setup Guard (V1.2)
   'cockpit.action.initDebug': 'Configure F5 Debug (1 click)',
@@ -354,6 +354,21 @@ export const enMessages = {
   'agents.sync.done': 'VibeGuard: AGENTS.md synchronized ({count} rule(s)).',
   'agents.sync.failed': 'VibeGuard: failed to sync AGENTS.md ({error}).',
   'agents.tracker.resetDone': 'VibeGuard: learned rule history has been reset.',
+
+  // Modular Cockpit Dashboard (V2.2 / v0.8.0)
+  'dashboard.blast.title': 'Blast Radius',
+  'dashboard.blast.metrics': '{files} file(s) · +{added} / -{deleted}',
+  'dashboard.blast.gitRequired': 'Initialize Git to track Blast Radius and snapshots',
+  'dashboard.blast.sensitive': 'Sensitive',
+  'dashboard.snapshot.label': 'Latest snapshot',
+  'dashboard.group.git': 'Git Safety Net',
+  'dashboard.group.tools': 'Tools',
+  'dashboard.btn.snapshot': 'Snapshot',
+  'dashboard.btn.rollback': 'Rollback',
+  'dashboard.btn.architecture': 'Architecture Map',
+  'dashboard.btn.debug': 'Surgical Debug',
+  'dashboard.section.setup': 'Setup Guard',
+  'radar.view.badgeTooltip': '{count} Radar alert(s) detected',
 } as const;
 
 export type MessageKey = keyof typeof enMessages;
