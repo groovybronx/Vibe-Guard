@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.11.1...vibeguard-antigravity-v0.12.0) (2026-12-03)
+
+
+### Features
+
+* **setup:** refactor Setup Guard into accordions and remove Pre-flight view ([#6](https://github.com/groovybronx/Vibe-Guard/issues/6)) ([117ebf9](https://github.com/groovybronx/Vibe-Guard/commit/117ebf98412e0f0f13b11c15416548cdc9c4627d))
+
 ## [0.11.1](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.11.0...vibeguard-antigravity-v0.11.1) (2026-12-03)
 
 
