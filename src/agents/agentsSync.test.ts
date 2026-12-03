@@ -35,6 +35,8 @@ describe('agentsSync', () => {
     expect(merged).toContain('# AGENTS.md — demo-app');
     expect(merged).toContain('`npm run typecheck`, `npm run test`');
     expect(merged).toContain(VIBEGUARD_START_MARKER);
+    expect(merged).toContain('Conventional Commits');
+    expect(merged).toContain('`feat:`, `fix:`');
     expect(merged).toContain('Never configure wildcard CORS');
     expect(merged).toContain(VIBEGUARD_END_MARKER);
   });
@@ -63,6 +65,7 @@ describe('agentsSync', () => {
     expect(merged).toContain('## Manual Footer\n- Do not touch production DB.');
     expect(merged).not.toContain('Old rule');
     expect(merged).toContain('VibeGuard — Règles apprises du projet');
+    expect(merged).toContain('Conventional Commits');
     expect(merged).toContain('_(x3)_');
   });
 

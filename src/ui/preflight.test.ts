@@ -39,6 +39,26 @@ describe('evaluateAutoPreflightChecks', () => {
     });
     expect(items.every((item) => !item.passed)).toBe(true);
   });
+
+  it('includes release-changelog-guard check when hasReleaseGuard is provided', () => {
+    const passing = evaluateAutoPreflightChecks({
+      isGitRepo: true,
+      gitignoreContent: '.env*\n',
+      criticalSecretsCount: 0,
+      hasReleaseGuard: true,
+    });
+    expect(passing).toHaveLength(4);
+    expect(passing[3]?.id).toBe('release-changelog-guard');
+    expect(passing[3]?.passed).toBe(true);
+
+    const failing = evaluateAutoPreflightChecks({
+      isGitRepo: true,
+      gitignoreContent: '.env*\n',
+      criticalSecretsCount: 0,
+      hasReleaseGuard: false,
+    });
+    expect(failing[3]?.passed).toBe(false);
+  });
 });
 
 describe('manual preflight state persistence helpers', () => {

@@ -369,6 +369,21 @@ export const enMessages = {
   'dashboard.btn.debug': 'Surgical Debug',
   'dashboard.section.setup': 'Setup Guard',
   'radar.view.badgeTooltip': '{count} Radar alert(s) detected',
+
+  // Release & Changelog Guard (V2.4 / v0.9.0)
+  'preflight.auto.release.label': 'Changelog & Release',
+  'preflight.auto.release.pass': 'release-please workflow and CHANGELOG.md detected',
+  'preflight.auto.release.fail':
+    'Configure Release & Changelog Guard to automate releases and CHANGELOG.md',
+  'releaseGuard.needGitRemote':
+    'VibeGuard: initialize Git and connect a GitHub remote first before configuring Release & Changelog Guard.',
+  'releaseGuard.overwriteConfirm':
+    'release-please configuration already exists. Overwrite workflow and config files? (Existing CHANGELOG.md is preserved)',
+  'releaseGuard.overwriteButton': 'Overwrite config',
+  'releaseGuard.created':
+    'VibeGuard: Release & Changelog Guard configured ({type} v{version}). 1. Commit using feat:/fix: (guided by AGENTS.md) · 2. Push to main · 3. Merge the auto-created Release PR on GitHub.',
+  'releaseGuard.openWorkflow': 'Open workflow',
+  'releaseGuard.failed': 'VibeGuard: failed to configure Release & Changelog Guard ({error}).',
 } as const;
 
 export type MessageKey = keyof typeof enMessages;

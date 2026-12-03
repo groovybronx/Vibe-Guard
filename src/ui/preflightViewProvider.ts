@@ -1,7 +1,8 @@
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { t } from '../i18n';
+import { inspectReleaseSetup } from '../release/releaseGuard';
 import type { StoredDiagnosticEntry } from './diagnostics';
 import {
   type AutoPreflightItem,
@@ -96,10 +97,29 @@ export class PreflightViewProvider
       (e) => e.finding.ruleId.startsWith('secrets/') && e.finding.severity === 'critical',
     ).length;
 
+    const releaseCandidates = [
+      '.github/workflows/release-please.yml',
+      'release-please-config.json',
+      'CHANGELOG.md',
+    ];
+    const existingReleasePaths = (
+      await Promise.all(
+        releaseCandidates.map(async (rel) =>
+          (await access(path.join(this.workspaceRoot, rel))
+            .then(() => true)
+            .catch(() => false))
+            ? rel
+            : null,
+        ),
+      )
+    ).filter((p): p is string => p !== null);
+    const releaseStatus = inspectReleaseSetup(existingReleasePaths);
+
     const autoItems = evaluateAutoPreflightChecks({
       isGitRepo: input.isGitRepo,
       gitignoreContent,
       criticalSecretsCount,
+      hasReleaseGuard: releaseStatus.hasWorkflowOrConfig && releaseStatus.hasChangelog,
     });
 
     const manualState = this.workspaceState.get<PreflightStateMap>(PREFLIGHT_STATE_KEY, {});

@@ -15,3 +15,5 @@ ARCHITECTURE.md
 AGENTS.md
 PROMPT_SESSION_1.md
 *.vsix
+.graph-it/
+.graph-it

@@ -9,6 +9,7 @@ function createBaseInput(overrides: Partial<DashboardModelInput> = {}): Dashboar
     hasLaunchConfig: true,
     hasGithubWorkflow: true,
     hasDetectableCiScripts: true,
+    hasReleaseGuard: true,
     isEnvIgnored: true,
     hasAgentsMd: true,
     pendingAgentsRuleCount: 0,
@@ -115,5 +116,26 @@ describe('dashboardModel', () => {
     expect(state.terminal.exitCode).toBe(1);
     expect(state.setupActions.some((a) => a.id === 'initGit')).toBe(true);
     expect(state.setupActions.some((a) => a.id === 'initGithubRepo')).toBe(false);
+    expect(state.setupActions.some((a) => a.id === 'initReleaseGuard')).toBe(false);
+  });
+
+  it('shows initReleaseGuard only when Git + remote exist and release-please is missing', () => {
+    const missingRelease = buildDashboardState(
+      createBaseInput({
+        isGitRepo: true,
+        hasRemoteOrigin: true,
+        hasReleaseGuard: false,
+      }),
+    );
+    expect(missingRelease.setupActions.map((a) => a.id)).toEqual(['initReleaseGuard']);
+
+    const noRemote = buildDashboardState(
+      createBaseInput({
+        isGitRepo: true,
+        hasRemoteOrigin: false,
+        hasReleaseGuard: false,
+      }),
+    );
+    expect(noRemote.setupActions.some((a) => a.id === 'initReleaseGuard')).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ export type SetupGuardActionId =
   | 'initDebugConfig'
   | 'initGithubRepo'
   | 'initGithubWorkflow'
+  | 'initReleaseGuard'
   | 'syncAgentsMd';
 
 export interface SetupGuardAction {
@@ -56,6 +57,7 @@ export interface DashboardModelInput {
   hasLaunchConfig: boolean;
   hasGithubWorkflow: boolean;
   hasDetectableCiScripts: boolean;
+  hasReleaseGuard: boolean;
   isEnvIgnored: boolean;
   hasAgentsMd: boolean;
   pendingAgentsRuleCount: number;
@@ -183,6 +185,16 @@ function computeSetupActions(input: DashboardModelInput): SetupGuardAction[] {
       label: locale === 'fr' ? 'Générer CI GitHub Actions' : 'Generate GitHub Actions CI',
       description:
         locale === 'fr' ? 'Crée .github/workflows/ci.yml' : 'Creates .github/workflows/ci.yml',
+    });
+  }
+
+  if (input.isGitRepo && input.hasRemoteOrigin && !input.hasReleaseGuard) {
+    actions.push({
+      id: 'initReleaseGuard',
+      command: 'vibeguard.initReleaseGuard',
+      label: locale === 'fr' ? 'Configurer Release & Changelog' : 'Setup Release & Changelog',
+      description:
+        locale === 'fr' ? 'release-please + CHANGELOG.md' : 'release-please + CHANGELOG.md',
     });
   }
 

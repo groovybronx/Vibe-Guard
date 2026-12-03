@@ -16,6 +16,7 @@
   "command.syncAgentsMd.title": "VibeGuard: Synchroniser AGENTS.md",
   "command.resetAgentsTracker.title": "VibeGuard: Réinitialiser l'historique des règles détectées",
   "command.openSettings.title": "Ouvrir les réglages VibeGuard",
+  "command.initReleaseGuard.title": "VibeGuard: Configurer Release & Changelog",
   "viewContainer.title": "VibeGuard",
   "viewContainer.panel.title": "VibeGuard Architecture",
   "view.dashboard.name": "Tableau de bord & Actions",
