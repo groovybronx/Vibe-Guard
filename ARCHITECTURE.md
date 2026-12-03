@@ -56,6 +56,11 @@ src/
 │   ├── architectureScanner.test.ts # Tests unitaires Vitest sur le scanner, les cycles et le sous-graphe Focus
 │   ├── graphLayout.ts           # Moteur de placement 2D pur (Sugiyama top-down & Focus left-to-right)
 │   └── graphLayout.test.ts      # Tests unitaires Vitest sur le placement 2D et la gestion des cycles
+├── agents/
+│   ├── ruleTracker.ts           # Suivi pur des erreurs récurrentes (Radar, terminal, cycles) et dérivation de règles
+│   ├── ruleTracker.test.ts      # Tests unitaires Vitest sur les seuils, la déduplication et EN/FR
+│   ├── agentsSync.ts            # Générateur et fusion non-destructive de AGENTS.md (VIBEGUARD:START/END)
+│   └── agentsSync.test.ts       # Tests unitaires Vitest sur la création, mise à jour et préservation manuelle
 └── ui/
     ├── architectureWebview.ts   # Webview interactive 3 vues (Modules, Focus, File) avec Pan & Zoom et CSP stricte
     ├── statusBar.ts             # Indicateur Blast Radius (vert/jaune/rouge) + accès rapide Snapshot/Rollback
