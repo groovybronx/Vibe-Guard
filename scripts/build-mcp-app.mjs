@@ -140,6 +140,58 @@ async function main() {
     }
     .setup-main { display: flex; flex-direction: column; gap: 1px; }
     .setup-desc { font-size: 11px; font-weight: 400; color: var(--color-text-secondary, #9aa4b5); }
+    .setup-accordion {
+      border: 1px solid var(--color-border-primary, rgba(127, 127, 127, 0.25));
+      border-radius: 6px;
+      background: var(--color-background-primary, #111318);
+      overflow: hidden;
+    }
+    .setup-acc-summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 7px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      user-select: none;
+    }
+    .setup-acc-summary::-webkit-details-marker { display: none; }
+    .setup-acc-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .setup-chevron { font-size: 10px; display: inline-block; transition: transform 120ms ease; }
+    .setup-accordion[open] .setup-chevron { transform: rotate(90deg); }
+    .setup-acc-body {
+      border-top: 1px solid var(--color-border-primary, rgba(127, 127, 127, 0.2));
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .setup-item { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .setup-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .dot-ok { background: #2ea043; }
+    .dot-missing { background: #d29922; }
+    .dot-warning { background: #f85149; }
+    .setup-item-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+    .setup-item-label { font-size: 12px; font-weight: 500; }
+    .setup-item-detail { font-size: 11px; color: var(--color-text-secondary, #9aa4b5); }
+    .setup-install-btn {
+      appearance: none;
+      border-radius: 5px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      border: 1px solid #2563eb;
+      background: #2563eb;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .setup-install-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .setup-global-btn { width: 100%; margin-top: 2px; }
     .notice {
       border-radius: 6px;
       padding: 7px 10px;

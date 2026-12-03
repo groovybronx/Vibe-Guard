@@ -50,8 +50,9 @@
         "icon": "$(refresh)"
       },
       {
-        "command": "vibeguard.togglePreflightItem",
-        "title": "%command.togglePreflightItem.title%"
+        "command": "vibeguard.installCliTool",
+        "title": "%command.installCliTool.title%",
+        "icon": "$(terminal)"
       },
       {
         "command": "vibeguard.protectEnv",
@@ -133,11 +134,6 @@
         {
           "id": "vibeguard.radarView",
           "name": "%view.radar.name%"
-        },
-        {
-          "id": "vibeguard.preflightView",
-          "name": "%view.preflight.name%",
-          "visibility": "collapsed"
         }
       ]
     },

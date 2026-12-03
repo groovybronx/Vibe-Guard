@@ -38,6 +38,7 @@ const ACTION_ENUM = z.enum([
   'createSnapshot',
   'rollbackLatest',
   'initGit',
+  'protectEnv',
   'applyQuality',
   'setupLefthook',
   'setupCi',
@@ -98,9 +99,11 @@ function buildUnresolvedSnapshot(availableWorkspaces: string[]): CockpitToolPayl
       installCommands: {
         lefthook: 'brew install lefthook',
         gitleaks: 'brew install gitleaks',
+        gh: 'brew install gh',
       },
     },
     setupActions: [],
+    setupCards: [],
     workspaceResolved: false,
     availableWorkspaces,
   };

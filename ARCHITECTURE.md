@@ -44,14 +44,14 @@ src/
 │   ├── plugin/                      # Antigravity hook handlers & active workspace store
 │   ├── git/                         # Git CLI wrapper, isolated snapshots, Blast Radius
 │   ├── github/                      # GitHub Security APIs (Push Protection, Dependabot, CodeQL, Rulesets)
-│   ├── setup/                       # .gitignore, .env guard, Lefthook+Gitleaks, CI workflows, quality
+│   ├── setup/                       # .gitignore, .env guard, Lefthook+Gitleaks, Setup Guard cards, CI, quality
 │   ├── radar/                       # Real-time vibecoding security & cost-loop rules
 │   ├── agents/                      # Recurring rule tracker & non-destructive AGENTS.md sync
 │   └── release/                     # release-please & CHANGELOG.md generator
 ├── ide/                             # Thin VS Code / Antigravity IDE extension layer
 │   ├── extension.ts                 # Command registration & lifecycle
 │   ├── config.ts                    # Typed workspace settings reader
-│   └── ui/                          # Status bar, Diagnostics, Dashboard, Radar & Preflight TreeViews
+│   └── ui/                          # Status bar, Diagnostics, Dashboard (Setup Guard accordion) & Radar TreeView
 └── plugin/                          # Antigravity Plugin runtime entrypoints
     ├── hookRunner.ts                # CLI entrypoint invoked by plugin/hooks.json
     └── mcp/

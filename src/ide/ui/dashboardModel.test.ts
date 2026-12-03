@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { STACK_PROFILES } from '../../core/stacks/stackRegistry';
-import { buildDashboardState, type DashboardModelInput } from './dashboardModel';
+import {
+  buildDashboardState,
+  type DashboardModelInput,
+  mapSetupActionTargetToCommand,
+} from './dashboardModel';
 
 function createBaseInput(overrides: Partial<DashboardModelInput> = {}): DashboardModelInput {
   return {
@@ -37,8 +41,24 @@ describe('dashboardModel', () => {
   it('hides Setup Guard completely when everything is configured and no rules are pending', () => {
     const state = buildDashboardState(createBaseInput());
     expect(state.setupActions).toEqual([]);
+    expect(state.setupCards.every((c) => c.status === 'ok')).toBe(true);
     expect(state.blast.level).toBe('ok');
     expect(state.blast.fillPercent).toBe(0);
+  });
+
+  it('maps Setup Guard targets including integrated terminal CLI installs', () => {
+    expect(mapSetupActionTargetToCommand('installLefthookCli')).toEqual({
+      command: 'vibeguard.installCliTool',
+      arg: 'lefthook',
+    });
+    expect(mapSetupActionTargetToCommand('installGitleaksCli')).toEqual({
+      command: 'vibeguard.installCliTool',
+      arg: 'gitleaks',
+    });
+    expect(mapSetupActionTargetToCommand('installGhCli')).toEqual({
+      command: 'vibeguard.installCliTool',
+      arg: 'gh',
+    });
   });
 
   it('computes Blast Radius fill percentage, level, and sensitive files accurately', () => {

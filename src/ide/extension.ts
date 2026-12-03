@@ -67,6 +67,7 @@ import {
   installLefthookHooks,
   writeLefthookConfig,
 } from '../core/setup/hooksGuard';
+import { inspectSetupGuardFiles } from '../core/setup/setupGuard';
 import {
   applyWorkspaceQualityBaseline,
   hasWorkspaceQualityBaseline,
@@ -77,17 +78,26 @@ import { getConfig, IGNORED_DIRECTORIES, onConfigChange } from './config';
 import { buildDashboardState } from './ui/dashboardModel';
 import { DashboardViewProvider } from './ui/dashboardViewProvider';
 import { DiagnosticsController } from './ui/diagnostics';
-import {
-  isEnvIgnoredInGitignore,
-  type PreflightStateMap,
-  toggleManualPreflightState,
-} from './ui/preflight';
-import { PREFLIGHT_STATE_KEY, PreflightViewProvider } from './ui/preflightViewProvider';
 import { RadarViewProvider, summarizeRadarEntries } from './ui/radarViewProvider';
 import { StatusBarController } from './ui/statusBar';
 
 const execFileAsync = promisify(execFile);
 const RULE_TRACKER_STATE_KEY = 'vibeguard.ruleTrackerState';
+const VIBEGUARD_TERMINAL_NAME = 'VibeGuard';
+
+function runInVibeGuardTerminal(workspaceRoot: string, command: string): void {
+  const existing = vscode.window.terminals.find(
+    (term) => term.name === VIBEGUARD_TERMINAL_NAME && term.exitStatus === undefined,
+  );
+  const terminal =
+    existing ??
+    vscode.window.createTerminal({
+      name: VIBEGUARD_TERMINAL_NAME,
+      cwd: workspaceRoot,
+    });
+  terminal.show(true);
+  terminal.sendText(command, true);
+}
 
 function readSafeTrackerState(workspaceState: vscode.Memento): RuleTrackerState {
   const raw = workspaceState.get<unknown>(RULE_TRACKER_STATE_KEY);
@@ -182,9 +192,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const dashboardViewProvider = new DashboardViewProvider(async () => {
     const [
       agentsExists,
-      gitignoreContent,
+      setupFiles,
       isGitRepo,
-      launchExists,
       workflowExists,
       detectableCi,
       releaseWorkflowExists,
@@ -193,13 +202,13 @@ export function activate(context: vscode.ExtensionContext): void {
       hasLefthook,
       hasDependabot,
       docHealth,
+      externalTools,
     ] = await Promise.all([
       access(path.join(workspaceRoot, 'AGENTS.md'))
         .then(() => true)
         .catch(() => false),
-      readFile(path.join(workspaceRoot, '.gitignore'), 'utf8').catch(() => null),
+      inspectSetupGuardFiles(workspaceRoot),
       gitClient.isRepository(),
-      hasLaunchConfig(workspaceRoot),
       hasGithubWorkflow(workspaceRoot),
       hasDetectableCi(workspaceRoot),
       access(path.join(workspaceRoot, '.github', 'workflows', 'release-please.yml'))
@@ -212,33 +221,51 @@ export function activate(context: vscode.ExtensionContext): void {
       hasLefthookConfig(workspaceRoot),
       hasDependabotConfig(workspaceRoot),
       inspectWorkspaceDocHealth(workspaceRoot),
+      detectExternalTools(),
     ]);
     const hasReleaseGuard = releaseWorkflowExists || releaseConfigExists;
 
-    const locale = getLocale() === 'fr' ? 'fr' : 'en';
+    const locale: 'en' | 'fr' = getLocale() === 'fr' ? 'fr' : 'en';
     const pendingAgentsRuleCount = getPendingRuleCount(trackerState, locale);
-    const isEnvIgnored = gitignoreContent !== null && isEnvIgnoredInGitignore(gitignoreContent);
+    const criticalSecretsCount = summarizeRadarEntries(
+      diagnosticsController.getAllEntries(),
+    ).critical;
+
+    const commonInput = {
+      locale,
+      hasRemoteOrigin: false,
+      hasLaunchConfig: setupFiles.hasLaunchConfig,
+      hasGithubWorkflow: workflowExists,
+      hasDetectableCiScripts: detectableCi,
+      hasReleaseGuard,
+      isEnvIgnored: setupFiles.isEnvIgnored,
+      hasAgentsMd: agentsExists,
+      pendingAgentsRuleCount,
+      hasWorkspaceQuality: hasQualityBaseline,
+      hasLefthookConfig: hasLefthook,
+      hasDependabotConfig: hasDependabot,
+      criticalSecretsCount,
+      hasEditorConfig: setupFiles.hasEditorConfig,
+      hasGitignore: setupFiles.hasGitignore,
+      hasVscodeSettings: setupFiles.hasVscodeSettings,
+      hasVscodeExtensions: setupFiles.hasVscodeExtensions,
+      hasLefthookBinary: externalTools.lefthook,
+      hasGitleaksBinary: externalTools.gitleaks,
+      hasGhBinary: externalTools.gh,
+      lefthookInstallCommand: externalTools.installCommands.lefthook,
+      gitleaksInstallCommand: externalTools.installCommands.gitleaks,
+      ghInstallCommand: externalTools.installCommands.gh,
+      docHealth,
+      criticalFilesThreshold: currentConfig.blastRadius.criticalFiles,
+      criticalDeletedThreshold: currentConfig.blastRadius.criticalDeletedLines,
+    };
 
     if (!isGitRepo) {
       return buildDashboardState({
-        locale,
+        ...commonInput,
         isGitRepo: false,
-        hasRemoteOrigin: false,
-        hasLaunchConfig: launchExists,
-        hasGithubWorkflow: workflowExists,
-        hasDetectableCiScripts: detectableCi,
-        hasReleaseGuard,
-        isEnvIgnored,
-        hasAgentsMd: agentsExists,
-        pendingAgentsRuleCount,
-        hasWorkspaceQuality: hasQualityBaseline,
-        hasLefthookConfig: hasLefthook,
-        hasDependabotConfig: hasDependabot,
-        docHealth,
         latestSnapshot: null,
         blastRadius: null,
-        criticalFilesThreshold: currentConfig.blastRadius.criticalFiles,
-        criticalDeletedThreshold: currentConfig.blastRadius.criticalDeletedLines,
       });
     }
 
@@ -249,45 +276,21 @@ export function activate(context: vscode.ExtensionContext): void {
     ]);
 
     return buildDashboardState({
-      locale,
+      ...commonInput,
       isGitRepo: true,
       hasRemoteOrigin: remoteExists,
-      hasLaunchConfig: launchExists,
-      hasGithubWorkflow: workflowExists,
-      hasDetectableCiScripts: detectableCi,
-      hasReleaseGuard,
-      isEnvIgnored,
-      hasAgentsMd: agentsExists,
-      pendingAgentsRuleCount,
-      hasWorkspaceQuality: hasQualityBaseline,
-      hasLefthookConfig: hasLefthook,
-      hasDependabotConfig: hasDependabot,
-      docHealth,
       latestSnapshot: snapshots[0] ?? null,
       blastRadius,
-      criticalFilesThreshold: currentConfig.blastRadius.criticalFiles,
-      criticalDeletedThreshold: currentConfig.blastRadius.criticalDeletedLines,
     });
   });
 
   const radarViewProvider = new RadarViewProvider(workspaceRoot, () =>
     diagnosticsController.getAllEntries(),
   );
-  const preflightViewProvider = new PreflightViewProvider(
-    workspaceRoot,
-    context.workspaceState,
-    async () => ({
-      isGitRepo: await gitClient.isRepository(),
-      diagnosticEntries: diagnosticsController.getAllEntries(),
-    }),
-  );
 
   const radarTreeView = vscode.window.createTreeView('vibeguard.radarView', {
     treeDataProvider: radarViewProvider,
     showCollapseAll: true,
-  });
-  const preflightTreeView = vscode.window.createTreeView('vibeguard.preflightView', {
-    treeDataProvider: preflightViewProvider,
   });
 
   const updateViewMetadata = async (): Promise<void> => {
@@ -304,28 +307,18 @@ export function activate(context: vscode.ExtensionContext): void {
             tooltip: t('radar.view.badgeTooltip', { count: summary.total }),
           }
         : undefined;
-
-    try {
-      const progress = await preflightViewProvider.getProgress();
-      preflightTreeView.description = `${progress.passed}/${progress.total}`;
-    } catch {
-      // Ignore preflight badge read failures.
-    }
   };
 
   const refreshCockpitViews = (): void => {
     void dashboardViewProvider.refresh();
     radarViewProvider.refresh();
-    preflightViewProvider.refresh();
     void updateViewMetadata();
   };
 
   context.subscriptions.push(
     dashboardViewProvider,
     radarViewProvider,
-    preflightViewProvider,
     radarTreeView,
-    preflightTreeView,
     vscode.window.registerWebviewViewProvider('vibeguard.dashboardView', dashboardViewProvider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
@@ -687,14 +680,17 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('vibeguard.togglePreflightItem', async (itemId?: string) => {
-      if (!itemId) {
+    vscode.commands.registerCommand('vibeguard.installCliTool', async (toolName?: string) => {
+      if (toolName !== 'lefthook' && toolName !== 'gitleaks' && toolName !== 'gh') {
         return;
       }
-      const currentState = context.workspaceState.get<PreflightStateMap>(PREFLIGHT_STATE_KEY, {});
-      const nextState = toggleManualPreflightState(currentState, itemId);
-      await context.workspaceState.update(PREFLIGHT_STATE_KEY, nextState);
-      refreshCockpitViews();
+      const tools = await detectExternalTools();
+      const command = tools.installCommands[toolName];
+      if (command.startsWith('https://')) {
+        await vscode.env.openExternal(vscode.Uri.parse(command));
+        return;
+      }
+      runInVibeGuardTerminal(workspaceRoot, command);
     }),
   );
 
@@ -843,7 +839,11 @@ export function activate(context: vscode.ExtensionContext): void {
 
         const strategy = selectGithubCreationStrategy(ghAuthenticated, Boolean(ideSession));
         if (strategy === 'none') {
-          void vscode.window.showErrorMessage(t('github.repo.noAuth'));
+          const authBtn = 'gh auth login';
+          const picked = await vscode.window.showErrorMessage(t('github.repo.noAuth'), authBtn);
+          if (picked === authBtn) {
+            runInVibeGuardTerminal(workspaceRoot, 'gh auth login');
+          }
           return;
         }
 
@@ -992,7 +992,7 @@ export function activate(context: vscode.ExtensionContext): void {
           readFile(pkgPath, 'utf8').catch(() => null),
         ]);
 
-        const locale = getLocale() === 'fr' ? 'fr' : 'en';
+        const locale: 'en' | 'fr' = getLocale() === 'fr' ? 'fr' : 'en';
         const projectContext = detectProjectContextFromPackageJson(
           pkgContent,
           path.basename(workspaceRoot),
@@ -1130,12 +1130,22 @@ export function activate(context: vscode.ExtensionContext): void {
         }
 
         if (missing.length > 0) {
+          const terminalBtn =
+            getLocale() === 'fr' ? 'Installer dans le terminal' : 'Install in terminal';
           const copyBtn = t('hooks.copyInstallCmd');
           const picked = await vscode.window.showWarningMessage(
             t('hooks.missingTools', { tools: missing.join(', ') }),
+            terminalBtn,
             copyBtn,
           );
-          if (picked === copyBtn) {
+          if (picked === terminalBtn) {
+            const runnable = installCmds.filter((cmd) => !cmd.startsWith('https://'));
+            if (runnable.length > 0) {
+              runInVibeGuardTerminal(workspaceRoot, runnable.join(' && '));
+            } else {
+              await vscode.env.openExternal(vscode.Uri.parse(installCmds[0]));
+            }
+          } else if (picked === copyBtn) {
             await vscode.env.clipboard.writeText(installCmds.join(' && '));
             void vscode.window.showInformationMessage(t('hooks.installCmdCopied'));
           }
@@ -1188,7 +1198,11 @@ export function activate(context: vscode.ExtensionContext): void {
         }
 
         if (!transport) {
-          void vscode.window.showErrorMessage(t('github.security.noAuth'));
+          const authBtn = 'gh auth login';
+          const picked = await vscode.window.showErrorMessage(t('github.security.noAuth'), authBtn);
+          if (picked === authBtn) {
+            runInVibeGuardTerminal(workspaceRoot, 'gh auth login');
+          }
           return;
         }
 

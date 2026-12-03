@@ -2,6 +2,7 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
 import { z } from 'zod';
 import type { CockpitActionResult, CockpitSnapshot } from '../../../core/cockpit/cockpitService';
+import type { SetupGuardActionTarget, SetupGuardItem } from '../../../core/setup/setupGuard';
 
 interface CockpitUiState extends CockpitSnapshot {
   workspaceResolved?: boolean;
@@ -64,6 +65,114 @@ function formatCompactPath(fullPath: string): string {
     return `~${match[1]}`;
   }
   return fullPath;
+}
+
+function mapSetupTargetToMcpAction(target: SetupGuardActionTarget): string | null {
+  switch (target) {
+    case 'initGit':
+      return 'initGit';
+    case 'protectEnv':
+      return 'protectEnv';
+    case 'initWorkspaceQuality':
+      return 'applyQuality';
+    case 'initLefthook':
+      return 'setupLefthook';
+    case 'initGithubWorkflow':
+      return 'setupCi';
+    case 'initReleaseGuard':
+      return 'setupRelease';
+    default:
+      return null;
+  }
+}
+
+function renderSetupActionButton(
+  target: SetupGuardActionTarget,
+  label: string,
+  className: string,
+  installCommand?: string,
+): string {
+  const mcpAction = mapSetupTargetToMcpAction(target);
+  if (mcpAction) {
+    return `<button type="button" class="${className}" data-action="${escapeHtml(mcpAction)}" ${isBusy ? 'disabled' : ''}>${escapeHtml(label)}</button>`;
+  }
+  if (canMessage || installCommand) {
+    return `<button type="button" class="${className}" data-setup-target="${escapeHtml(target)}"${installCommand ? ` data-install-cmd="${escapeHtml(installCommand)}"` : ''} ${isBusy ? 'disabled' : ''}>${escapeHtml(label)}</button>`;
+  }
+  return '';
+}
+
+function renderSetupHtml(snap: CockpitUiState): string {
+  const cards = snap.setupCards ?? [];
+  if (cards.length === 0) {
+    return '';
+  }
+  const allOkCount = cards.filter((c) => c.status === 'ok').length;
+  const pillClass = allOkCount === cards.length ? 'pill-safe' : 'pill-warning';
+
+  return `<section class="card">
+    <div class="row-between">
+      <span class="section-title">Setup Guard</span>
+      <span class="pill ${pillClass}">${allOkCount}/${cards.length}</span>
+    </div>
+    <div class="btn-stack">
+      ${cards
+        .map((card) => {
+          const isOpen = card.status !== 'ok';
+          const cardPillClass =
+            card.status === 'ok'
+              ? 'pill-safe'
+              : card.status === 'warning'
+                ? 'pill-critical'
+                : 'pill-warning';
+          const itemsHtml = card.items
+            .map((item: SetupGuardItem) => {
+              const btnHtml =
+                item.actionId && item.actionLabel
+                  ? renderSetupActionButton(
+                      item.actionId,
+                      item.actionLabel,
+                      'setup-install-btn',
+                      item.installCommand,
+                    )
+                  : '';
+              return `<div class="setup-item">
+                <span class="setup-dot dot-${item.status}" aria-hidden="true"></span>
+                <div class="setup-item-main">
+                  <span class="setup-item-label">${escapeHtml(item.label)}</span>
+                  <span class="setup-item-detail">${escapeHtml(item.detail)}</span>
+                </div>
+                ${btnHtml}
+              </div>`;
+            })
+            .join('');
+
+          const globalBtnHtml =
+            card.globalActionId && card.globalActionLabel && card.items.length > 1
+              ? renderSetupActionButton(
+                  card.globalActionId,
+                  card.globalActionLabel,
+                  'btn btn-secondary btn-sm setup-global-btn',
+                )
+              : '';
+
+          return `<details class="setup-accordion" ${isOpen ? 'open' : ''}>
+            <summary class="setup-acc-summary">
+              <span class="setup-acc-title">
+                <span class="setup-chevron" aria-hidden="true">▸</span>
+                <span>${escapeHtml(card.title)}</span>
+              </span>
+              <span class="pill ${cardPillClass}">${card.doneCount}/${card.totalCount}</span>
+            </summary>
+            <div class="setup-acc-body">
+              ${itemsHtml}
+              ${globalBtnHtml}
+            </div>
+          </details>`;
+        })
+        .join('')}
+    </div>
+  </section>`;
 }
 
 function renderLoading(message = 'Loading VibeGuard Cockpit...'): void {
@@ -178,27 +287,7 @@ function render(): void {
       </section>`
     : '';
 
-  const setupHtml =
-    snap.setupActions.length > 0
-      ? `<section class="card">
-          <div class="section-title">Setup Guard</div>
-          <div class="btn-stack">
-            ${snap.setupActions
-              .map(
-                (
-                  a,
-                ) => `<button type="button" class="setup-btn" data-action="${escapeHtml(a.id)}" ${isBusy ? 'disabled' : ''}>
-                  <span class="setup-main">
-                    <span class="setup-label">${escapeHtml(a.label)}</span>
-                    <span class="setup-desc">${escapeHtml(a.description)}</span>
-                  </span>
-                  <span>→</span>
-                </button>`,
-              )
-              .join('')}
-          </div>
-        </section>`
-      : '';
+  const setupHtml = renderSetupHtml(snap);
 
   const rollbackLabel = confirmRollback ? 'Confirm Rollback?' : 'Rollback';
 
@@ -322,6 +411,28 @@ function bindListeners(snap: CockpitUiState): void {
       if (action) {
         confirmRollback = false;
         void runAction(action);
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-setup-target]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const target = el.getAttribute('data-setup-target');
+      const installCmd = el.getAttribute('data-install-cmd');
+      if (!target) {
+        return;
+      }
+      if (canMessage) {
+        const prompt = installCmd
+          ? `Run the setup install command in the workspace terminal: \`${installCmd}\``
+          : `Help me configure VibeGuard setup target: ${target}`;
+        void app.sendMessage({
+          role: 'user',
+          content: [{ type: 'text', text: prompt }],
+        });
+      } else if (installCmd) {
+        statusNotice = { text: `Run in terminal: ${installCmd}`, isError: false };
+        render();
       }
     });
   });
