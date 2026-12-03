@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <title>VibeGuard</title>
+  <defs>
+    <linearGradient id="vg-grad" x1="20" y1="16" x2="108" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="50%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#8B5CF6" />
+    </linearGradient>
+    <linearGradient id="vg-orbit" x1="14" y1="36" x2="114" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#A78BFA" />
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle outer orbital ring -->
+  <ellipse
+    cx="64"
+    cy="64"
+    rx="48"
+    ry="24"
+    transform="rotate(-26 64 64)"
+    stroke="url(#vg-orbit)"
+    stroke-width="4.5"
+    stroke-opacity="0.9"
+  />
+  <!-- Orbital accent dot -->
+  <circle cx="98" cy="34" r="5" fill="#22D3EE" />
+
+  <!-- Bold VibeGuard shield silhouette with ~10% outer padding -->
+  <path
+    d="M64 16L26 32.5V62.5C26 86.2 42.2 106.8 64 113C85.8 106.8 102 86.2 102 62.5V32.5L64 16Z"
+    fill="#0F172A"
+    fill-opacity="0.72"
+    stroke="url(#vg-grad)"
+    stroke-width="7.5"
+    stroke-linejoin="round"
+  />
+
+  <!-- Crisp code chevrons < > -->
+  <path
+    d="M52 50L39 63L52 76"
+    stroke="url(#vg-grad)"
+    stroke-width="7.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M76 50L89 63L76 76"
+    stroke="url(#vg-grad)"
+    stroke-width="7.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

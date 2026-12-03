@@ -1,0 +1,75 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { STACK_PROFILES } from '../stacks/stackRegistry';
+import {
+  buildLefthookConfig,
+  detectExternalTools,
+  hasLefthookConfig,
+  writeLefthookConfig,
+} from './hooksGuard';
+
+describe('hooksGuard', () => {
+  it('builds polyglot lefthook.yml with gitleaks, binary guards, and conventional commits', () => {
+    const yml = buildLefthookConfig([
+      STACK_PROFILES.node,
+      STACK_PROFILES.python,
+      STACK_PROFILES.go,
+    ]);
+
+    expect(yml).toContain('gitleaks protect --staged --redact');
+    expect(yml).toContain('command -v gitleaks');
+    expect(yml).toContain('node-eslint:');
+    expect(yml).toContain('python-ruff-check:');
+    expect(yml).toContain('go-fmt:');
+    expect(yml).toContain('command -v ruff');
+    expect(yml).toContain('command -v gofmt');
+    expect(yml).toContain('conventional-commits:');
+    expect(yml).toContain('feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert');
+  });
+
+  it('builds valid lefthook.yml for generic stack with only gitleaks and commit-msg', () => {
+    const yml = buildLefthookConfig([STACK_PROFILES.generic]);
+    expect(yml).toContain('gitleaks:');
+    expect(yml).toContain('conventional-commits:');
+    expect(yml).not.toContain('node-eslint:');
+  });
+
+  it('writes lefthook.yml without overwriting unless overwrite is true', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-hooks-'));
+    try {
+      expect(await hasLefthookConfig(tmpDir)).toBe(false);
+
+      const first = await writeLefthookConfig(tmpDir, [STACK_PROFILES.rust], false);
+      expect(first.written).toBe(true);
+      expect(first.alreadyExists).toBe(false);
+      expect(await hasLefthookConfig(tmpDir)).toBe(true);
+
+      await writeFile(path.join(tmpDir, 'lefthook.yml'), 'custom: true\n', 'utf8');
+      const blocked = await writeLefthookConfig(tmpDir, [STACK_PROFILES.rust], false);
+      expect(blocked.written).toBe(false);
+      expect(blocked.alreadyExists).toBe(true);
+      expect(await readFile(path.join(tmpDir, 'lefthook.yml'), 'utf8')).toBe('custom: true\n');
+
+      const overwritten = await writeLefthookConfig(tmpDir, [STACK_PROFILES.rust], true);
+      expect(overwritten.written).toBe(true);
+      expect(await readFile(path.join(tmpDir, 'lefthook.yml'), 'utf8')).toContain('rust-fmt:');
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('detects external binaries and provides OS-specific install hints', async () => {
+    const status = await detectExternalTools({
+      platform: 'darwin',
+      execCheck: async (cmd) => cmd === 'gh',
+    });
+
+    expect(status.gh).toBe(true);
+    expect(status.lefthook).toBe(false);
+    expect(status.gitleaks).toBe(false);
+    expect(status.installCommands.lefthook).toBe('brew install lefthook');
+    expect(status.installCommands.gitleaks).toBe('brew install gitleaks');
+  });
+});

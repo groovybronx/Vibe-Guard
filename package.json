@@ -45,11 +45,6 @@
         "icon": "$(search)"
       },
       {
-        "command": "vibeguard.copyFixPrompt",
-        "title": "%command.copyFixPrompt.title%",
-        "icon": "$(copy)"
-      },
-      {
         "command": "vibeguard.refreshCockpit",
         "title": "%command.refreshCockpit.title%",
         "icon": "$(refresh)"
@@ -62,6 +57,21 @@
         "command": "vibeguard.protectEnv",
         "title": "%command.protectEnv.title%",
         "icon": "$(shield)"
+      },
+      {
+        "command": "vibeguard.initWorkspaceQuality",
+        "title": "%command.initWorkspaceQuality.title%",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "vibeguard.initLefthook",
+        "title": "%command.initLefthook.title%",
+        "icon": "$(git-commit)"
+      },
+      {
+        "command": "vibeguard.configureGithubSecurity",
+        "title": "%command.configureGithubSecurity.title%",
+        "icon": "$(lock)"
       },
       {
         "command": "vibeguard.initDebugConfig",
@@ -77,16 +87,6 @@
         "command": "vibeguard.initGithubWorkflow",
         "title": "%command.initGithubWorkflow.title%",
         "icon": "$(play-circle)"
-      },
-      {
-        "command": "vibeguard.packageDebugPrompt",
-        "title": "%command.packageDebugPrompt.title%",
-        "icon": "$(bug)"
-      },
-      {
-        "command": "vibeguard.openArchitectureMap",
-        "title": "%command.openArchitectureMap.title%",
-        "icon": "$(type-hierarchy)"
       },
       {
         "command": "vibeguard.syncAgentsMd",
@@ -107,6 +107,11 @@
         "command": "vibeguard.initReleaseGuard",
         "title": "%command.initReleaseGuard.title%",
         "icon": "$(tag)"
+      },
+      {
+        "command": "vibeguard.openDoc",
+        "title": "%command.openDoc.title%",
+        "icon": "$(book)"
       }
     ],
     "viewsContainers": {
@@ -114,13 +119,6 @@
         {
           "id": "vibeguard-sidebar",
           "title": "%viewContainer.title%",
-          "icon": "assets/sidebar-icon.svg"
-        }
-      ],
-      "panel": [
-        {
-          "id": "vibeguard-panel",
-          "title": "%viewContainer.panel.title%",
           "icon": "assets/sidebar-icon.svg"
         }
       ]
@@ -141,13 +139,6 @@
           "name": "%view.preflight.name%",
           "visibility": "collapsed"
         }
-      ],
-      "vibeguard-panel": [
-        {
-          "type": "webview",
-          "id": "vibeguard.architecturePanelView",
-          "name": "%view.architecturePanel.name%"
-        }
       ]
     },
     "menus": {
@@ -161,13 +152,6 @@
           "command": "vibeguard.refreshCockpit",
           "when": "view == vibeguard.dashboardView",
           "group": "navigation@2"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "vibeguard.copyFixPrompt",
-          "when": "view == vibeguard.radarView && viewItem == vibeguardAlert",
-          "group": "inline"
         }
       ]
     },
@@ -223,12 +207,29 @@
           "type": "number",
           "default": 300,
           "description": "%config.radar.debounceMs.description%"
+        },
+        "vibeguard.autoSnapshot.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.autoSnapshot.enabled.description%"
+        },
+        "vibeguard.autoSnapshot.cooldownMs": {
+          "type": "number",
+          "default": 120000,
+          "description": "%config.autoSnapshot.cooldownMs.description%"
+        },
+        "vibeguard.autoSnapshot.maxRetained": {
+          "type": "number",
+          "default": 20,
+          "description": "%config.autoSnapshot.maxRetained.description%"
         }
       }
     }
   },
   "scripts": {
-    "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
+    "build": "esbuild src/ide/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap && npm run build:plugin && npm run build:mcp",
+    "build:plugin": "esbuild src/plugin/hookRunner.ts --bundle --outfile=plugin/dist/hook-runner.cjs --format=cjs --platform=node --sourcemap",
+    "build:mcp": "esbuild src/plugin/mcp/mcpServer.ts --bundle --outfile=plugin/dist/mcp-server.cjs --format=cjs --platform=node --sourcemap && node scripts/build-mcp-app.mjs",
     "watch": "npm run build -- --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -238,7 +239,10 @@
     "package": "vsce package"
   },
   "dependencies": {
-    "@babel/parser": "^7.26.0"
+    "@babel/parser": "^7.26.0",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

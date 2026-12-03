@@ -1,0 +1,379 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { inspectWorkspaceDocHealth } from '../docs/docHealth';
+import { GitClient } from '../git/gitClient';
+import { SnapshotManager } from '../git/snapshotManager';
+import { recordActiveWorkspace, resolvePluginDataDir } from './workspaceStore';
+
+export interface CommonHookInput {
+  conversationId?: string;
+  workspacePaths?: string[];
+  cwd?: string;
+  hookEventName?: string;
+  lastUserInput?: string;
+}
+
+export interface PreToolUseInput extends CommonHookInput {
+  toolCall?: {
+    id?: string;
+    name?: string;
+    args?: Record<string, unknown>;
+  };
+  stepIdx?: number;
+}
+
+export interface PreToolUseOutput {
+  decision: 'allow' | 'deny' | 'ask' | 'force_ask';
+  reason?: string;
+}
+
+export interface SessionStartOutput {
+  injectSteps?: Array<{
+    systemMessage: {
+      systemMessage: string;
+    };
+  }>;
+}
+
+export interface StopInput extends CommonHookInput {
+  executionNum?: number;
+  terminationReason?: string;
+  fullyIdle?: boolean;
+  continuationActive?: boolean;
+}
+
+export interface StopOutput {
+  decision: 'allow' | 'continue';
+  reason?: string;
+}
+
+const FILE_MUTATION_TOOLS = new Set([
+  'write_file',
+  'edit_file',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+]);
+
+const CONFIG_ROOT_FILENAMES = new Set([
+  '.gitignore',
+  '.editorconfig',
+  '.prettierrc',
+  '.prettierignore',
+  'lefthook.yml',
+  '.lefthook.yml',
+  'package.json',
+  'tsconfig.json',
+  'pyproject.toml',
+  'requirements.txt',
+  'go.mod',
+  'Cargo.toml',
+  'composer.json',
+  'pubspec.yaml',
+]);
+
+const DEFAULT_COOLDOWN_MS = 120_000;
+
+/**
+ * Resolves the active workspace directory from an Antigravity hook stdin payload.
+ */
+export function resolveWorkspaceDir(input: CommonHookInput): string {
+  if (typeof input.cwd === 'string' && input.cwd.trim().length > 0) {
+    return input.cwd;
+  }
+  const firstWorkspace = input.workspacePaths?.[0];
+  if (typeof firstWorkspace === 'string' && firstWorkspace.trim().length > 0) {
+    return firstWorkspace;
+  }
+  return process.cwd();
+}
+
+function hasExplicitWorkspace(input: CommonHookInput): boolean {
+  const hasCwd = typeof input.cwd === 'string' && input.cwd.trim().length > 0;
+  const firstWorkspace = input.workspacePaths?.[0];
+  const hasWsPath = typeof firstWorkspace === 'string' && firstWorkspace.trim().length > 0;
+  return hasCwd || hasWsPath;
+}
+
+async function persistHookWorkspace(
+  input: CommonHookInput,
+  workspaceRoot: string,
+  dataDir?: string,
+): Promise<void> {
+  if (!hasExplicitWorkspace(input)) {
+    return;
+  }
+  try {
+    const targetDataDir = dataDir ?? resolvePluginDataDir([], process.env);
+    await recordActiveWorkspace(targetDataDir, workspaceRoot, {
+      pluginRoot: process.env.PLUGIN_ROOT,
+    });
+  } catch (error: unknown) {
+    process.stderr.write(`[VibeGuard] Failed to persist active workspace: ${String(error)}\n`);
+  }
+}
+
+/**
+ * Detects destructive Git/filesystem commands that should always require explicit confirmation.
+ */
+export function isDestructiveShellCommand(commandLine: string): string | null {
+  const cmd = commandLine.trim();
+  if (cmd.length === 0) {
+    return null;
+  }
+
+  if (/\bgit\s+push\b/i.test(cmd)) {
+    const hasForceFlag = /(?:^|\s)(?:--force|-f)(?:\s|$)/.test(cmd);
+    const hasSafeLease = /--force-with-lease\b/.test(cmd);
+    const targetsMain =
+      /\b(?:main|master)\b/.test(cmd) || !/\s[A-Za-z0-9._/-]+\s+[A-Za-z0-9._/-]+/.test(cmd);
+    if (hasForceFlag && !hasSafeLease && targetsMain) {
+      return 'VibeGuard: Force-pushing to the default branch can permanently overwrite commit history. Confirm if this is intentional.';
+    }
+  }
+
+  if (/\brm\s+-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\s+[^|;&]*\.git\b/.test(cmd)) {
+    return 'VibeGuard: Removing .git will destroy all repository history and snapshots. Confirm if intentional.';
+  }
+
+  if (/\bgit\s+reset\s+--hard\s+origin\//.test(cmd)) {
+    return 'VibeGuard: `git reset --hard origin/...` discards all local uncommitted work. Consider creating a VibeGuard snapshot first.';
+  }
+
+  return null;
+}
+
+/**
+ * Returns `true` when `filePath` is documentation, rules, or project scaffolding
+ * (exempt from the "PRD.md missing" PreToolUse reminder).
+ */
+export function isDocumentationOrConfigPath(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, '/').trim();
+  if (normalized.length === 0) {
+    return true;
+  }
+  const baseName = path.posix.basename(normalized);
+  if (baseName.toLowerCase().endsWith('.md')) {
+    return true;
+  }
+  if (CONFIG_ROOT_FILENAMES.has(baseName)) {
+    return true;
+  }
+  return (
+    normalized.includes('/.agents/') ||
+    normalized.startsWith('.agents/') ||
+    normalized.includes('/.vscode/') ||
+    normalized.startsWith('.vscode/') ||
+    normalized.includes('/.github/') ||
+    normalized.startsWith('.github/')
+  );
+}
+
+/**
+ * Handles Antigravity `SessionStart` hook: injects deterministic workspace state & PRD guidance.
+ */
+export async function handleSessionStart(
+  input: CommonHookInput,
+  options?: { dataDir?: string },
+): Promise<SessionStartOutput> {
+  const workspaceRoot = resolveWorkspaceDir(input);
+  await persistHookWorkspace(input, workspaceRoot, options?.dataDir);
+  const health = await inspectWorkspaceDocHealth(workspaceRoot);
+
+  const stackNames = health.stacks.all.map((s) => s.displayName).join(', ');
+  const missingDocs = (['PRD.md', 'ARCHITECTURE.md', 'README.md', 'AGENTS.md'] as const).filter(
+    (name) => health.docs[name].status === 'missing',
+  );
+
+  const lines: string[] = [
+    `[VibeGuard] Workspace phase: ${health.phase} | Stack(s): ${stackNames} | Git: ${health.isGitRepo ? 'active' : 'not initialized'}`,
+  ];
+
+  if (health.prdProgress.total > 0) {
+    lines.push(
+      `PRD.md progress: ${health.prdProgress.done}/${health.prdProgress.total} (${health.prdProgress.percent}%)${health.prdProgress.nextTask ? ` — Next task: "${health.prdProgress.nextTask}"` : ''}`,
+    );
+  }
+
+  if (missingDocs.length > 0) {
+    lines.push(`Missing docs: ${missingDocs.join(', ')}`);
+  }
+
+  if (health.phase === 'empty-folder' || health.phase === 'needs-kickoff') {
+    lines.push(
+      'Guidance: If the user starts with a broad or vague idea, use the `vibeguard-kickoff` skill to frame PRD.md, ARCHITECTURE.md, and README.md before writing application code.',
+    );
+  } else {
+    lines.push(
+      'Guidance: Use `/plan` (and the `vibeguard-milestone` skill) before implementing the next PRD.md milestone, and keep PRD.md checkboxes updated.',
+    );
+  }
+
+  return {
+    injectSteps: [
+      {
+        systemMessage: {
+          systemMessage: lines.join('\n'),
+        },
+      },
+    ],
+  };
+}
+
+async function tryAutoSnapshotWithCooldown(
+  workspaceRoot: string,
+  cooldownMs: number,
+  stateFilePath: string,
+  now: number,
+): Promise<void> {
+  try {
+    let lastByRoot: Record<string, number> = {};
+    try {
+      const raw = await readFile(stateFilePath, 'utf8');
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        lastByRoot = parsed as Record<string, number>;
+      }
+    } catch {
+      lastByRoot = {};
+    }
+
+    const lastAt = typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : 0;
+    if (now - lastAt < cooldownMs) {
+      return;
+    }
+
+    const git = new GitClient(workspaceRoot);
+    if (!(await git.isRepository())) {
+      return;
+    }
+    const dirty = await git.getDirtyFiles();
+    if (dirty.length === 0) {
+      return;
+    }
+
+    const snapshots = new SnapshotManager(git);
+    const created = await snapshots.createSnapshot('auto');
+    if (created) {
+      await snapshots.pruneAutoSnapshots(20);
+      lastByRoot[workspaceRoot] = now;
+      await writeFile(stateFilePath, JSON.stringify(lastByRoot), 'utf8');
+    }
+  } catch (error: unknown) {
+    process.stderr.write(`[VibeGuard] Auto-snapshot skipped: ${String(error)}\n`);
+  }
+}
+
+/**
+ * Handles Antigravity `PreToolUse` hook:
+ * - Guards destructive shell commands (`force_ask`)
+ * - Reminds non-blockingly (`ask`) if writing code without a `PRD.md`
+ * - Triggers cooldown-gated isolated Auto-Snapshot before code edits
+ */
+export async function handlePreToolUse(
+  input: PreToolUseInput,
+  options?: {
+    autoSnapshotCooldownMs?: number;
+    stateFilePath?: string;
+    now?: number;
+    dataDir?: string;
+  },
+): Promise<PreToolUseOutput> {
+  const toolName = input.toolCall?.name ?? '';
+  const args = input.toolCall?.args ?? {};
+  const workspaceRoot = resolveWorkspaceDir(input);
+  await persistHookWorkspace(input, workspaceRoot, options?.dataDir);
+
+  if (toolName === 'run_command') {
+    const cmdLine = String(args.CommandLine ?? args.commandLine ?? args.command ?? '');
+    const destructiveReason = isDestructiveShellCommand(cmdLine);
+    if (destructiveReason) {
+      return { decision: 'force_ask', reason: destructiveReason };
+    }
+    return { decision: 'allow' };
+  }
+
+  if (FILE_MUTATION_TOOLS.has(toolName)) {
+    const targetPath = String(args.Path ?? args.TargetFile ?? args.path ?? '');
+    if (!isDocumentationOrConfigPath(targetPath)) {
+      const health = await inspectWorkspaceDocHealth(workspaceRoot);
+      const cooldownMs = options?.autoSnapshotCooldownMs ?? DEFAULT_COOLDOWN_MS;
+      const stateFile =
+        options?.stateFilePath ??
+        path.join(process.env.PLUGIN_DATA || os.tmpdir(), 'vibeguard-autosnap-state.json');
+      await tryAutoSnapshotWithCooldown(
+        workspaceRoot,
+        cooldownMs,
+        stateFile,
+        options?.now ?? Date.now(),
+      );
+
+      if (health.docs['PRD.md'].status === 'missing') {
+        return {
+          decision: 'ask',
+          reason:
+            'VibeGuard: No PRD.md found in this project yet. Run the `vibeguard-kickoff` skill to frame PRD.md and ARCHITECTURE.md first, or approve to proceed directly.',
+        };
+      }
+    }
+  }
+
+  return { decision: 'allow' };
+}
+
+/**
+ * Handles Antigravity `Stop` hook (max 1 gentle continuation):
+ * Reminds the agent to verify checks and update `PRD.md` if source code changed
+ * without touching `PRD.md` yet. Strictly prevents infinite loops.
+ */
+export async function handleStop(
+  input: StopInput,
+  options?: { dataDir?: string },
+): Promise<StopOutput> {
+  const workspaceRoot = resolveWorkspaceDir(input);
+  await persistHookWorkspace(input, workspaceRoot, options?.dataDir);
+
+  if (input.continuationActive === true) {
+    return { decision: 'allow' };
+  }
+  if (input.terminationReason && input.terminationReason !== 'NO_TOOL_CALL') {
+    return { decision: 'allow' };
+  }
+  if (input.fullyIdle === false) {
+    return { decision: 'allow' };
+  }
+
+  const git = new GitClient(workspaceRoot);
+  if (!(await git.isRepository())) {
+    return { decision: 'allow' };
+  }
+
+  const dirtyFiles = await git.getDirtyFiles();
+  const hasCodeChanges = dirtyFiles.some((file) => !isDocumentationOrConfigPath(file));
+  if (!hasCodeChanges) {
+    return { decision: 'allow' };
+  }
+
+  const prdTouched = dirtyFiles.some(
+    (file) => path.posix.basename(file.replace(/\\/g, '/')) === 'PRD.md',
+  );
+  if (prdTouched) {
+    return { decision: 'allow' };
+  }
+
+  const health = await inspectWorkspaceDocHealth(workspaceRoot);
+  if (
+    health.docs['PRD.md'].status === 'ready' &&
+    health.prdProgress.total > 0 &&
+    health.prdProgress.done < health.prdProgress.total
+  ) {
+    return {
+      decision: 'continue',
+      reason:
+        'VibeGuard Stop Check: Source files were modified. Before concluding, confirm relevant lint/typecheck/tests passed and update any completed milestone checkbox in PRD.md (and README.md if needed).',
+    };
+  }
+
+  return { decision: 'allow' };
+}

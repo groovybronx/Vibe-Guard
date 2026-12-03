@@ -1,127 +1,92 @@
-# PRD — VibeGuard (nom de code)
+# PRD — VibeGuard v2
 
-**Type :** Extension / Plugin pour l'IDE Antigravity
-**Version :** 1.3 (v0.4.0)
-**Cible :** Vibecoders, créateurs _solo-builders_, profils produit/design et développeurs juniors qui construisent des applications principalement via des agents IA.
+**Type :** Binôme **Plugin Antigravity** (IDE · App 2.0 · CLI) + **Extension IDE** (`.vsix`)  
+**Version :** 2.0 (refonte post-v0.10.0)  
+**Cible :** Vibecoders amateurs, créateurs _solo-builders_ et profils produit/design qui construisent leurs projets avec des agents IA et souhaitent adopter sans effort le workflow d'un développeur pro — du dossier vide jusqu'à la livraison.
 
 ---
 
 ## 1. Problème et proposition de valeur
 
-Les agents IA permettent de générer des fonctionnalités complètes en quelques minutes, mais créent trois risques majeurs pour un utilisateur sans solide bagage système :
+Lorsqu'un vibecoder amateur démarre dans un dossier vide avec une idée vague, quatre obstacles l'empêchent d'aller au bout :
 
-1. **Perte de contrôle du code :** Un prompt mal interprété peut modifier ou supprimer des fichiers critiques sans filet de sécurité.
-2. **Failles silencieuses et surcoûts :** Clés API exposées côté client, routes non protégées ou boucles d'appels API infinies passent inaperçues tant que l'interface « fonctionne ».
-3. **Effet boîte noire :** L'utilisateur ne comprend pas _pourquoi_ une erreur survient et entre dans des boucles de correction stériles avec l'IA.
+1. **Démarrage sans cadrage :** un prompt flou pousse l'agent à générer du code avant d'avoir posé un `PRD.md`, une `ARCHITECTURE.md` et un plan validé.
+2. **Absence d'outillage pro :** pas de `.gitignore` adapté à la stack, pas de `.editorconfig`, pas de linter/formatter, pas de hooks Git (`pre-commit`, `commit-msg`), pas de protections GitHub ni de CI.
+3. **Perte de fil en cours de projet :** `PRD.md`, `README.md`, `CHANGELOG.md` et `AGENTS.md` dérivent ; l'utilisateur ne sait plus quelle étape est terminée ni quoi faire ensuite.
+4. **Fuites de secrets & régressions destructrices :** un secret hardcodé n'importe où dans le repo, un `force push`, ou une vague de modifications IA incontrôlée sans point de retour sain.
 
-**Proposition de valeur :** Agir comme un **garde-fou actif et pédagogique** directement dans Antigravity. Le plugin sécurise automatiquement l'historique Git, détecte localement les erreurs critiques en temps réel et traduit chaque alerte en explication claire + prompt de correction prêt à l'emploi.
-
----
-
-## 2. Objectifs et indicateurs de succès (MVP)
-
-| Objectif                                             | Indicateur clé (KPI)                                                     | Cible V1                                                  |
-| :--------------------------------------------------- | :----------------------------------------------------------------------- | :-------------------------------------------------------- |
-| **Éliminer les régressions destructrices**           | Taux d'utilisation du Rollback en 1 clic après une alerte _Blast Radius_ | > 30 % des alertes critiques résolues sans perte de code  |
-| **Prévenir les failles évidentes avant déploiement** | Nombre d'alertes sécurité/coûts corrigées avant un `git push`            | ≥ 80 % des alertes _Critiques_ résolues                   |
-| **Zéro friction / zéro coût caché**                  | Latence d'analyse à la sauvegarde + coût en tokens IA                    | < 150 ms par fichier, **0 appel LLM** requis pour le scan |
+**Proposition de valeur :**  
+Agir comme un **chef d'orchestre de projet** qui structure le démarrage, configure automatiquement les **vrais outils standards de l'industrie** (GitHub Security APIs, Lefthook, Gitleaks, linters natifs, `release-please`) et s'intègre **nativement dans la boucle Antigravity** (Hooks, Skills, `/plan`, MCP App) — tout en offrant un **filet Git invisible** (Auto-Snapshot isolé, Blast Radius, Rollback 1 clic).
 
 ---
 
-## 3. Périmètre fonctionnel — V1 (MVP)
+## 2. Principes directeurs
 
-### Module 1 : Filet de sécurité Git & « Blast Radius »
-
-Protège le projet contre les modifications excessives ou non désirées des agents IA.
-
-- [x] **F1.0 — Initialisation Git en 1 clic :** Si le workspace n'est pas encore un dépôt Git, affiche un bouton dédié dans la barre de statut et le Cockpit. En un clic : génère un `.gitignore` sécurisé (excluant `.env*`, `node_modules/`, `dist/`, `.next/`, `.DS_Store`, `__pycache__/`) s'il est absent, exécute `git init -b main`, puis crée un premier commit propre afin d'activer immédiatement les snapshots et le calcul du _Blast Radius_.
-- [x] **F1.1 — Auto-Snapshot :** Création automatique d'un point de sauvegarde (stash nommé ou commit sur branche fantôme `refs/vibeguard/`) avant une vague de modifications ou manuellement via un bouton dans la barre de statut.
-- [x] **F1.2 — Détection de zones sensibles :** Surveillance en temps réel des fichiers critiques configurables (`.env*`, `**/auth/**`, `**/migrations/**`, `package.json`, règles RLS/Supabase, schémas Prisma/Drizzle). Une notification visuelle s'affiche dès qu'un fichier sensible est altéré.
-- [x] **F1.3 — Jauge « Blast Radius » :** Calcul en continu du volume du diff courant (fichiers modifiés, lignes ajoutées/supprimées). Passage au jaune au-delà de 5 fichiers ou 250 lignes supprimées ; passage au rouge au-delà de 10 fichiers ou 500 lignes.
-- [x] **F1.4 — Rollback en 1 clic :** Bouton accessible dans la barre de statut et le panneau latéral pour restaurer immédiatement le dernier snapshot sain, avec aperçu préalable des fichiers impactés.
-
-### Module 2 : Radar Sécurité & Coûts (Analyse statique locale)
-
-Détecte les anti-patterns classiques du vibecoding à chaque sauvegarde, sans envoyer le code à un serveur externe.
-
-- [x] **F2.1 — Règles de détection V1 (MVP) :**
-  - _Secrets exposés :_ Clés API (OpenAI, Stripe, Anthropic, AWS, clés privées) codées en dur ou préfixées côté client (`NEXT_PUBLIC_`, `VITE_`).
-  - _Boucles de coûts :_ Appels `fetch` / SDK IA placés dans un `useEffect` sans tableau de dépendances ou avec une dépendance mutée dans la boucle.
-  - _Sécurité backend basique :_ Routes API (`POST`, `PUT`, `DELETE`) sans middleware ou vérification de session détectée, CORS ouvert (`*`) avec `credentials: true`.
-  - _Hygiène prod :_ `console.log` contenant des objets sensibles (`token`, `password`, `req.headers`), absence de bloc `try/catch` autour d'appels réseau critiques.
-- [x] **F2.2 — Diagnostics pédagogiques :** Soulignement natif dans l'éditeur (rouge = critique, jaune = avertissement). Au survol (_hover_), affichage d'une carte concise : **Risque** (1 phrase) + **Impact concret** (1 phrase).
-- [x] **F2.3 — Bouton « Générer le prompt de fix » :** Action rapide (_Quick Fix_ / ampoule) qui copie dans le presse-papiers (ou injecte dans le chat agent d'Antigravity) un prompt chirurgical incluant le fichier, la ligne, la règle enfreinte et la contrainte de ne pas toucher au reste du fichier.
-
-### Module 3 : Panneau latéral « Cockpit » & Checklist Pre-flight
-
-Point d'entrée unique dans la barre latérale d'Antigravity.
-
-- [x] **F3.1 — Vue État du projet :** Résumé en un coup d'œil : statut du dernier snapshot, score _Blast Radius_, compteur d'alertes critiques/avertissements.
-- [x] **F3.2 — Checklist _Pre-flight_ interactive :** Liste de contrôle avant mise en production (variables d'environnement séparées, limites de dépenses API configurées, tests sur état vide, sauvegarde DB active) combinant vérifications automatiques (ex. `.env` présent dans `.gitignore`) et cases à cocher manuelles.
+1. **Orchestrer, ne pas réinventer :** tout ce qui est déterministe passe par des outils standards polyglottes ou des API natives (GitHub, Antigravity, `vscode.git`, Lefthook, Gitleaks), jamais par des scripts maison limités ni des appels LLM superflus.
+2. **Polyglotte par construction :** un socle universel (agnostique au langage) + un registre extensible de profils de stack (`StackProfile`).
+3. **Plan-first & non-bloquant :** chaque étape du `PRD.md` passe par un `/plan` validé avant exécution ; les garde-fous de cadrage utilisent des rappels non-bloquants (`SessionStart` / `ask`) afin de ne jamais frustrer l'utilisateur.
+4. **Liberté + protections réelles :** l'utilisateur peut créer des dépôts GitHub publics ou privés librement ; VibeGuard active les protections natives de GitHub et complète localement avec Lefthook + Gitleaks.
 
 ---
 
-## 4. Hors périmètre V1 (Feuille de route V1.x & V2)
+## 3. Parcours utilisateur cible (Étapes 0 → 4)
 
-- [x] **Internationalisation (EN / FR) _(Livré en V1.1)_ :** Réglage `vibeguard.language` (`auto`, `en`, `fr`) avec dictionnaires locaux (`src/i18n/`) pour traduire les diagnostics Radar, le Cockpit, les notifications et les prompts de correction, complété par `package.nls.json` / `package.nls.fr.json`.
-- [x] **V1.2 — Setup Guard _(Livré en V1.2)_ :** (boutons contextuels qui disparaissent une fois configurés) :
-  - [x] Bouton **« Protéger `.env` dans `.gitignore` »** en 1 clic (affiché uniquement si `.env*` n'est pas encore ignoré).
-  - [x] Générateur **`.vscode/launch.json`** en 1 clic par stack (Next.js, Vite, Node.js, Python, Extension VS Code/Antigravity) accompagné d'un mini-guide intégré (poser un breakpoint, inspecter les variables, avancer pas à pas).
-- [x] **V1.3 — GitHub Guard _(Livré en V1.3)_ :**
-  - [x] **Init Repo GitHub en 1 clic (Privé / Public) :**
-    - _Déclenchement contextuel (Setup Guard) :_ N'apparaît dans le Cockpit que si `.git` existe et qu'aucun `remote origin` n'est configuré.
-    - _Garde-fou avant push Public :_ Si l'utilisateur choisit un dépôt public, exécute d'abord les contrôles _Pre-flight_ (`.env` dans `.gitignore` + 0 secret critique détecté par le Radar) et bloque le premier `git push` avec une alerte claire en cas de risque.
-    - _Implémentation :_ Via GitHub CLI (`gh repo create`) si disponible et authentifié, ou via l'API d'authentification GitHub intégrée à l'IDE.
-  - [x] Générateur de workflow CI GitHub Actions adapté aux scripts détectés dans `package.json`.
-- [x] **V2 — Packager de debug chirurgical :** Capture automatique des erreurs terminal + dernier diff Git pour générer un prompt de débogage structuré (_Hypothèse → Cause → Correctif minimal_).
-- [x] **V2 — Carte d'architecture vivante (Webview) :** Graphe interactif distinguant visuellement Frontend, Backend, Base de données et API externes.
-- [x] **V2.2 — Refonte ergonomique de l'interface (Cockpit modulaire) :**
-  - Remplacer le TreeView unique surchargé par une barre latérale structurée en groupes fonctionnels distincts :
-    1. **Tableau de bord & Actions (`WebviewView` compacte) :** jauge visuelle _Blast Radius_, boutons explicites séparés par groupe (_Filet Git_ : Snapshot / Rollback ; _Outils_ : Carte d'architecture / Debug chirurgical) et bandeau _Setup Guard_ contextuel (affiché uniquement lorsqu'une configuration manque).
-    2. **Alertes Radar (vue dédiée repliable) :** liste groupée par fichier avec compteur dans l'en-tête et accès direct à la ligne + Quick Fix.
-    3. **Checklist Pre-flight (vue dédiée, repliée par défaut) :** progression visible dans le titre (ex. `3/7`) pour ne plus encombrer la barre latérale pendant le développement.
-  - Supprimer les icônes cryptiques en double dans la barre d'en-tête au profit de libellés clairs et d'une hiérarchie visuelle nette (états vs actions).
-- [x] **V2 — Synchronisation `AGENTS.md` :** Génération et mise à jour automatique des règles de projet pour l'agent IA à partir des erreurs récurrentes rencontrées par l'utilisateur.
-- [x] **V2.4 — Release & Changelog Guard (`release-please` + Conventional Commits) :**
-  - Action contextuelle en 1 clic dans le _Setup Guard_ (affichée uniquement lorsqu'un dépôt GitHub est connecté et que `release-please` n'est pas encore configuré) pour générer `.github/workflows/release-please.yml`, `release-please-config.json`, `.release-please-manifest.json` et un `CHANGELOG.md` initial (format _Keep a Changelog_).
-  - Injection automatique d'une règle **Conventional Commits** dans le bloc géré d'`AGENTS.md` pour que l'agent IA du projet applique la convention sans friction.
-  - Contrôle automatique dans la _Pre-flight Checklist_ et mini-guide pédagogique en 3 étapes après génération.
+- **Étape 0 — Dossier vide (Socle instantané) :** `git init -b main`, `.editorconfig`, `.gitignore` de base, `AGENTS.md` de démarrage.
+- **Étape 1 — Idée vague → Cadrage :** Skill `vibeguard-kickoff` (interview type `/grill-me`) pour produire `PRD.md` (jalons `[ ]`), `ARCHITECTURE.md` et `README.md` avant le premier fichier applicatif.
+- **Étape 2 — Stack détectée → Indispensables Pro :** `.gitignore` enrichi via API GitHub, `.vscode/settings.json` (`formatOnSave`) + `.vscode/extensions.json`, linter/formatter natif de la stack, **Lefthook** (`gitleaks protect --staged`, lint/format stagé, Conventional Commits `commit-msg`), config F5 `launch.json`, CI GitHub Actions et `release-please`.
+- **Étape 3 — Construction itérative (Plan-first) :** `/plan` avant chaque jalon du `PRD.md`, filet **Auto-Snapshot + Blast Radius + Rollback 1 clic**, Radar éditeur ciblé (`NEXT_PUBLIC_`/`VITE_` & boucles de coûts `useEffect`), boussole d'avancement `PRD.md` et rappel `Stop` (tests/lint/docs).
+- **Étape 4 — Publication GitHub sécurisée & Livraison :** création/configuration repo (Public ou Privé) avec activation API de **Secret Scanning + Push Protection**, **Dependabot Alerts & Security Updates** + `.github/dependabot.yml`, **CodeQL Default Setup**, **Repository Rulesets** (`main` protégé) et **Checklist Pre-flight**.
 
 ---
 
-## 5. Architecture technique et contraintes
+## 4. Architecture technique
 
-- **Langage :** TypeScript (compatible API d'extension VS Code / Antigravity).
-- **Analyseur statique :** Combinaison de règles Regex rapides (secrets) + parser AST léger (`@babel/parser`) exécuté de manière asynchrone sur le document actif à la sauvegarde.
-- **Confidentialité :** Traitement **100 % local**. Aucun code source ni secret détecté ne quitte la machine de l'utilisateur.
-- **Performance :** Debounce de 300 ms sur les événements de modification de fichiers ; exclusion automatique de `node_modules`, `.git`, `dist`, `.next`.
+```text
+src/
+├── core/       # Logique métier 100 % pure (0 import vscode) — partagée IDE + Plugin
+├── ide/        # Extension IDE mince (.vsix) : StatusBar, Diagnostics, Hover, Cockpit IDE
+└── plugin/     # Plugin Antigravity natif : plugin.json, hooks.json, rules/, skills/, MCP App
+```
+
+- **Réutilisation maximale :**
+  - Secrets hardcodés → **Gitleaks** (local `pre-commit`) + **GitHub Secret Scanning & Push Protection** (serveur).
+  - SAST / Lint / Qualité → **Linters natifs par stack** + **GitHub CodeQL Default Setup** + **Dependabot**.
+  - Quick Fix / Debug → **Antigravity Diagnostic Auto-Fix** et **Hooks/Skills natifs**.
+  - Radar éditeur VibeGuard → strictement focalisé sur les pièges vibecoding temps réel non couverts par les linters (`clientEnvExposure`, `costLoops`).
 
 ---
 
-## 6. Plan de livraison V1 — Mode Agentique (4 sessions / ~2 à 3 jours)
+## 5. Plan de livraison v2 (Jalons)
 
-_Chaque session se termine par un jalon testable dans l'Extension Development Host d'Antigravity avant de passer à la suivante, afin d'éviter toute dérive de l'agent._
+### Jalon 1 — Nettoyage, Refactoring & Socle Core/IDE
 
-### [x] Session 1 — Cadrage & Socle technique (~1 à 2 h)
+- [x] Fiabilisation Radar (debounce par URI, scan workspace complet, nettoyage fichiers supprimés) et alerte Blast Radius `critical`.
+- [x] Auto-Snapshot isolé (`refs/vibeguard/snapshots/*`) avec cooldown, verrou anti-concurrence et purge automatique (`pruneAutoSnapshots`) + tests unitaires.
+- [x] Suppression des modules obsolètes/redondants (carte d'architecture custom, debug packager presse-papiers, `copyFixPrompt`, règles AST/secrets redondantes, blocage artificiel push public) et des clés i18n mortes.
+- [x] Séparation stricte `src/core/` (0 dépendance `vscode`) et `src/ide/`.
+- [x] Refonte documentaire `AGENTS.md` et `PRD.md` v2.
 
-- **Objectif :** Poser les rails pour l'agent et obtenir une extension qui compile et s'active proprement.
-- **Livrables :** `PRD.md`, `ARCHITECTURE.md`, `AGENTS.md`, `package.json`, `tsconfig.json`, ESLint/Prettier, `src/types.ts`, `src/config.ts`, `src/extension.ts` + intégration de `assets/icon.png`.
-- **Validation :** L'extension se lance dans la fenêtre de debug sans erreur et affiche une icône/entrée dans la barre de statut.
+### Jalon 2 — Socle Polyglotte, Lefthook/Gitleaks & Configurateur GitHub Natif
 
-### [x] Session 2 — Module 1 : Filet Git & Blast Radius (~2 à 3 h)
+- [x] Créer le registre extensible `StackProfile` (Node/TS, Python, Go, Rust, PHP, Dart/Flutter, .NET, Java/Kotlin, Generic).
+- [x] Générer `.gitignore` multi-stack via l'API officielle GitHub `GET /gitignore/templates/{name}` (+ garantie `.env*`).
+- [x] Ajouter le setup 1 clic `.editorconfig`, `.vscode/settings.json` (`formatOnSave`), `.vscode/extensions.json` et linters/formatters natifs.
+- [x] Ajouter le générateur **Lefthook** (`lefthook.yml`) intégrant **Gitleaks** (`pre-commit`), lint/format sur fichiers stagés et validation `commit-msg` Conventional Commits — avec détection des binaires et installation guidée sans jamais casser `git commit`.
+- [x] Transformer la création/configuration GitHub pour activer automatiquement via REST API : **Secret Scanning + Push Protection**, **Dependabot Alerts & Security Updates** (+ `.github/dependabot.yml`), **CodeQL Default Setup** et **Repository Rulesets** (avec gestion transparente des limites GitHub Free sur dépôts privés).
+- [x] Rendre le générateur de workflow CI (`githubWorkflow.ts`) et `releaseGuard.ts` polyglottes via `StackProfile`.
 
-- **Objectif :** Rendre le filet de sécurité fonctionnel de bout en bout.
-- **Livrables :** `snapshotManager.ts` (snapshot auto/manuel + rollback 1 clic), `blastRadius.ts` (comptage diff + détection des chemins sensibles `.env`, `auth`, `migrations`), et indicateur temps réel dans `statusBar.ts`.
-- **Validation :** Modifier 6 fichiers + un `.env` dans un repo de test → l'alerte visuelle se déclenche et le bouton Rollback restaure proprement l'état précédent.
+### Jalon 3 — Plugin Antigravity Natif (Cadrage, Plan-first & Boussole Docs)
 
-### [x] Session 3 — Module 2 : Moteur Radar & Quick Fix (~2 à 3 h)
+- [x] Créer le bundle **Plugin Antigravity** (`plugin/plugin.json`, `plugin/rules/AGENTS.md`, `plugin/hooks.json`, `plugin/skills/`, `plugin/dist/hook-runner.cjs`).
+- [x] Créer les Skills progressifs : `vibeguard-kickoff` (cadrage idée vague → `PRD.md` + `ARCHITECTURE.md` + `README.md`) et `vibeguard-milestone` (`/plan` obligatoire avant chaque jalon du PRD).
+- [x] Implémenter les Hooks de cycle de vie :
+  - `SessionStart` : diagnostic rapide de l'état du projet (dossier vide, docs manquantes, outils non configurés).
+  - `PreToolUse` : rappel non-bloquant si `PRD.md` absent avant écriture de code, protection `git push --force` sur `main`, et Auto-Snapshot avant vagues d'éditions.
+  - `Stop` : vérification de fin de tour (tests/lint exécutés, `PRD.md` et `README.md` synchronisés, avec garde `continuationActive`).
+- [x] Ajouter le moteur déterministe de **Santé documentaire & Boussole `PRD.md`** (parsing des jalons `[x]`/`[ ]`, détection des docs vides ou en dérive).
 
-- **Objectif :** Implémenter l'analyse statique locale et la génération de prompts de correction.
-- **Livrables :** `analyzer.ts` (déclenché à la sauvegarde avec debounce 300 ms), les règles V1 (`secrets.ts`, `costLoops.ts`, `security.ts`), diagnostics éditeur avec infobulles pédagogiques, et `codeActions.ts` + `promptBuilder.ts` pour copier le prompt de fix en 1 clic.
-- **Validation :** Les fichiers pièges dans `fixtures/` déclenchent les diagnostics attendus avec action rapide fonctionnelle et 0 faux positif sur les fichiers `.safe.*`.
+### Jalon 4 — Cockpit Unifié MCP App (IDE + Antigravity 2.0)
 
-### [x] Session 4 — Cockpit, Calibrage & Packaging `.vsix` (~2 à 3 h)
-
-- **Objectif :** Finaliser l'interface latérale, éliminer les faux positifs et packager la V1.
-- **Livrables :** `cockpitProvider.ts` (TreeView latérale : statut snapshot, alertes groupées, checklist _Pre-flight_ mi-auto / mi-manuelle), passe de test sur 2 ou 3 vrais projets existants pour affiner les regex/AST, puis build `.vsix` (et workflow GitHub Actions optionnel pour les releases).
-- **Validation :** Installation du `.vsix` dans l'Antigravity principal et utilisation réelle sur un projet en cours sans ralentissement ni faux positifs bloquants.
+- [x] Exposer les commandes et l'état de `src/core/` via un serveur MCP local (`plugin/mcp_config.json` + `plugin/dist/mcp-server.cjs`) et une **MCP App** (`ui://vibeguard/cockpit.html`, entrypoints `aux_pane` et `global`).
+- [x] Unifier le parcours progressif Étapes 0 → 4 dans la MCP App (dialogue direct avec la conversation Antigravity via `sendMessage`, sans copier-coller).
+- [x] Conserver l'extension `.vsix` dédiée aux avantages éditeur natifs (`StatusBar`, `Diagnostics`, `Hover`, `vscode.git`, `launch.json`) en parallèle de la MCP App pendant la validation terrain (Option A).
