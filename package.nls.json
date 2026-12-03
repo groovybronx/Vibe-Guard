@@ -17,6 +17,7 @@
   "command.resetAgentsTracker.title": "VibeGuard: Reset learned rule history",
   "command.openSettings.title": "Open VibeGuard Settings",
   "command.initReleaseGuard.title": "VibeGuard: Setup Release & Changelog",
+  "command.openDoc.title": "VibeGuard: Open Project Document",
   "viewContainer.title": "VibeGuard",
   "view.dashboard.name": "Dashboard & Actions",
   "view.radar.name": "Radar Alerts",

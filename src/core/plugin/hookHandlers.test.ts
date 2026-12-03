@@ -1,0 +1,114 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  handlePreToolUse,
+  handleSessionStart,
+  handleStop,
+  isDestructiveShellCommand,
+  isDocumentationOrConfigPath,
+} from './hookHandlers';
+
+describe('hookHandlers', () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(path.join(os.tmpdir(), 'vg-hooks-handler-'));
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('injects kickoff guidance on SessionStart for empty folders', async () => {
+    const out = await handleSessionStart({ cwd: tempDir });
+    const msg = out.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(msg).toContain('empty-folder');
+    expect(msg).toContain('vibeguard-kickoff');
+  });
+
+  it('injects PRD progress and next task on SessionStart when PRD.md is ready', async () => {
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## MVP\n- [x] Init\n- [ ] Add auth\n\nDetailed scope for the app.\n',
+      'utf8',
+    );
+    const out = await handleSessionStart({ cwd: tempDir });
+    const msg = out.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(msg).toContain('1/2 (50%)');
+    expect(msg).toContain('Add auth');
+    expect(msg).toContain('vibeguard-milestone');
+  });
+
+  it('flags destructive shell commands with force_ask and allows safe commands', async () => {
+    expect(isDestructiveShellCommand('git push --force origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push --force-with-lease origin feat/x')).toBeNull();
+
+    const forceRes = await handlePreToolUse({
+      cwd: tempDir,
+      toolCall: { name: 'run_command', args: { CommandLine: 'git push --force origin main' } },
+    });
+    expect(forceRes.decision).toBe('force_ask');
+
+    const safeRes = await handlePreToolUse({
+      cwd: tempDir,
+      toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } },
+    });
+    expect(safeRes.decision).toBe('allow');
+  });
+
+  it('asks non-blockingly when writing app code without PRD.md, but allows docs/configs', async () => {
+    expect(isDocumentationOrConfigPath('PRD.md')).toBe(true);
+    expect(isDocumentationOrConfigPath('src/index.ts')).toBe(false);
+
+    const docWrite = await handlePreToolUse({
+      cwd: tempDir,
+      toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'PRD.md') } },
+    });
+    expect(docWrite.decision).toBe('allow');
+
+    const codeWrite = await handlePreToolUse({
+      cwd: tempDir,
+      toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/index.ts') } },
+    });
+    expect(codeWrite.decision).toBe('ask');
+    expect(codeWrite.reason).toContain('PRD.md');
+  });
+
+  it('triggers at most one Stop continuation when code changed without updating PRD.md', async () => {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.email', 'test@vibeguard.dev'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.name', 'VibeGuard Test'], { cwd: tempDir });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: tempDir });
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## MVP\n- [ ] Build core\n\nDetailed scope for the app.\n',
+      'utf8',
+    );
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const x = 1;\n', 'utf8');
+    execFileSync('git', ['add', '-A'], { cwd: tempDir });
+    execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+    // Modify source file without touching PRD.md
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const x = 2;\n', 'utf8');
+
+    const firstStop = await handleStop({
+      cwd: tempDir,
+      terminationReason: 'NO_TOOL_CALL',
+      continuationActive: false,
+      fullyIdle: true,
+    });
+    expect(firstStop.decision).toBe('continue');
+
+    // Second stop with continuationActive: true must always allow (anti-loop)
+    const secondStop = await handleStop({
+      cwd: tempDir,
+      terminationReason: 'NO_TOOL_CALL',
+      continuationActive: true,
+      fullyIdle: true,
+    });
+    expect(secondStop.decision).toBe('allow');
+  });
+});

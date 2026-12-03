@@ -27,6 +27,7 @@ import {
   collectWorkspaceRadarFiles,
   isSupportedRadarFile,
 } from '../core/radar/analyzer';
+import { inspectWorkspaceDocHealth, type TrackedDocFileName } from '../core/docs/docHealth';
 import {
   configureGithubRepoSecurity,
   createFetchGithubTransport,
@@ -189,6 +190,7 @@ export function activate(context: vscode.ExtensionContext): void {
       hasQualityBaseline,
       hasLefthook,
       hasDependabot,
+      docHealth,
     ] = await Promise.all([
       access(path.join(workspaceRoot, 'AGENTS.md'))
         .then(() => true)
@@ -207,6 +209,7 @@ export function activate(context: vscode.ExtensionContext): void {
       hasWorkspaceQualityBaseline(workspaceRoot),
       hasLefthookConfig(workspaceRoot),
       hasDependabotConfig(workspaceRoot),
+      inspectWorkspaceDocHealth(workspaceRoot),
     ]);
     const hasReleaseGuard = releaseWorkflowExists || releaseConfigExists;
 
@@ -229,6 +232,7 @@ export function activate(context: vscode.ExtensionContext): void {
         hasWorkspaceQuality: hasQualityBaseline,
         hasLefthookConfig: hasLefthook,
         hasDependabotConfig: hasDependabot,
+        docHealth,
         latestSnapshot: null,
         blastRadius: null,
         criticalFilesThreshold: currentConfig.blastRadius.criticalFiles,
@@ -256,6 +260,7 @@ export function activate(context: vscode.ExtensionContext): void {
       hasWorkspaceQuality: hasQualityBaseline,
       hasLefthookConfig: hasLefthook,
       hasDependabotConfig: hasDependabot,
+      docHealth,
       latestSnapshot: snapshots[0] ?? null,
       blastRadius,
       criticalFilesThreshold: currentConfig.blastRadius.criticalFiles,
@@ -658,6 +663,24 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('vibeguard.openSettings', async () => {
       await vscode.commands.executeCommand('workbench.action.openSettings', 'vibeguard.');
+    }),
+    vscode.commands.registerCommand('vibeguard.openDoc', async (docName?: string) => {
+      const allowedDocs = new Set<TrackedDocFileName>([
+        'PRD.md',
+        'ARCHITECTURE.md',
+        'README.md',
+        'AGENTS.md',
+      ]);
+      const targetName =
+        docName && allowedDocs.has(docName as TrackedDocFileName) ? docName : 'PRD.md';
+      const targetPath = path.join(workspaceRoot, targetName);
+      try {
+        await access(targetPath);
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(targetPath));
+        await vscode.window.showTextDocument(doc, { preview: false });
+      } catch {
+        void vscode.window.showInformationMessage(t('doc.notFound', { file: targetName }));
+      }
     }),
   );
 

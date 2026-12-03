@@ -107,6 +107,11 @@
         "command": "vibeguard.initReleaseGuard",
         "title": "%command.initReleaseGuard.title%",
         "icon": "$(tag)"
+      },
+      {
+        "command": "vibeguard.openDoc",
+        "title": "%command.openDoc.title%",
+        "icon": "$(book)"
       }
     ],
     "viewsContainers": {
@@ -222,7 +227,8 @@
     }
   },
   "scripts": {
-    "build": "esbuild src/ide/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
+    "build": "esbuild src/ide/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap && npm run build:plugin",
+    "build:plugin": "esbuild src/plugin/hookRunner.ts --bundle --outfile=plugin/dist/hook-runner.cjs --format=cjs --platform=node --sourcemap",
     "watch": "npm run build -- --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

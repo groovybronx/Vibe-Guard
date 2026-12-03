@@ -17,6 +17,7 @@
   "command.resetAgentsTracker.title": "VibeGuard: Réinitialiser l'historique des règles détectées",
   "command.openSettings.title": "Ouvrir les réglages VibeGuard",
   "command.initReleaseGuard.title": "VibeGuard: Configurer Release & Changelog",
+  "command.openDoc.title": "VibeGuard: Ouvrir un document projet",
   "viewContainer.title": "VibeGuard",
   "view.dashboard.name": "Tableau de bord & Actions",
   "view.radar.name": "Alertes Radar",

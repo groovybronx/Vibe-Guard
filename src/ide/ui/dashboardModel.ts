@@ -1,3 +1,4 @@
+import type { DocStatus, WorkspaceDocHealth } from '../../core/docs/docHealth';
 import type { BlastRadiusReport, SnapshotMeta } from '../../core/types';
 
 export type DashboardLocale = 'en' | 'fr';
@@ -39,10 +40,26 @@ export interface DashboardGitState {
   snapshotTooltip: string;
 }
 
+export interface DashboardDocBadge {
+  fileName: 'PRD.md' | 'ARCHITECTURE.md' | 'README.md' | 'AGENTS.md';
+  shortLabel: string;
+  status: DocStatus;
+}
+
+export interface DashboardPrdCompass {
+  hasPrd: boolean;
+  done: number;
+  total: number;
+  percent: number;
+  nextTask: string | null;
+  docs: DashboardDocBadge[];
+}
+
 export interface DashboardViewState {
   locale: DashboardLocale;
   blast: DashboardBlastState;
   git: DashboardGitState;
+  prdCompass: DashboardPrdCompass;
   setupActions: SetupGuardAction[];
 }
 
@@ -60,6 +77,7 @@ export interface DashboardModelInput {
   hasWorkspaceQuality?: boolean;
   hasLefthookConfig?: boolean;
   hasDependabotConfig?: boolean;
+  docHealth?: WorkspaceDocHealth;
   latestSnapshot: SnapshotMeta | null;
   blastRadius: BlastRadiusReport | null;
   criticalFilesThreshold?: number;
@@ -272,6 +290,50 @@ export function buildDashboardState(input: DashboardModelInput): DashboardViewSt
       ? 'Créez un snapshot avant une modification risquée'
       : 'Create a snapshot before making risky changes';
 
+  const prdCompass: DashboardPrdCompass = input.docHealth
+    ? {
+        hasPrd: input.docHealth.docs['PRD.md'].status !== 'missing',
+        done: input.docHealth.prdProgress.done,
+        total: input.docHealth.prdProgress.total,
+        percent: input.docHealth.prdProgress.percent,
+        nextTask: input.docHealth.prdProgress.nextTask,
+        docs: [
+          { fileName: 'PRD.md', shortLabel: 'PRD', status: input.docHealth.docs['PRD.md'].status },
+          {
+            fileName: 'ARCHITECTURE.md',
+            shortLabel: 'ARCH',
+            status: input.docHealth.docs['ARCHITECTURE.md'].status,
+          },
+          {
+            fileName: 'README.md',
+            shortLabel: 'README',
+            status: input.docHealth.docs['README.md'].status,
+          },
+          {
+            fileName: 'AGENTS.md',
+            shortLabel: 'AGENTS',
+            status: input.docHealth.docs['AGENTS.md'].status,
+          },
+        ],
+      }
+    : {
+        hasPrd: false,
+        done: 0,
+        total: 0,
+        percent: 0,
+        nextTask: null,
+        docs: [
+          { fileName: 'PRD.md', shortLabel: 'PRD', status: 'missing' },
+          { fileName: 'ARCHITECTURE.md', shortLabel: 'ARCH', status: 'missing' },
+          { fileName: 'README.md', shortLabel: 'README', status: 'missing' },
+          {
+            fileName: 'AGENTS.md',
+            shortLabel: 'AGENTS',
+            status: input.hasAgentsMd ? 'ready' : 'missing',
+          },
+        ],
+      };
+
   return {
     locale,
     blast: computeBlastState(input),
@@ -281,6 +343,7 @@ export function buildDashboardState(input: DashboardModelInput): DashboardViewSt
       snapshotLabel,
       snapshotTooltip,
     },
+    prdCompass,
     setupActions: computeSetupActions(input),
   };
 }

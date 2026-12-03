@@ -77,13 +77,13 @@ src/
 
 ### Jalon 3 — Plugin Antigravity Natif (Cadrage, Plan-first & Boussole Docs)
 
-- [ ] Créer le bundle **Plugin Antigravity** (`src/plugin/plugin.json`, `rules/AGENTS.md`, `hooks.json`, `skills/`).
-- [ ] Créer les Skills progressifs : `vibeguard-kickoff` (cadrage idée vague → `PRD.md` + `ARCHITECTURE.md` + `README.md`) et `vibeguard-milestone` (`/plan` obligatoire avant chaque jalon du PRD).
-- [ ] Implémenter les Hooks de cycle de vie :
+- [x] Créer le bundle **Plugin Antigravity** (`plugin/plugin.json`, `plugin/rules/AGENTS.md`, `plugin/hooks.json`, `plugin/skills/`, `plugin/dist/hook-runner.cjs`).
+- [x] Créer les Skills progressifs : `vibeguard-kickoff` (cadrage idée vague → `PRD.md` + `ARCHITECTURE.md` + `README.md`) et `vibeguard-milestone` (`/plan` obligatoire avant chaque jalon du PRD).
+- [x] Implémenter les Hooks de cycle de vie :
   - `SessionStart` : diagnostic rapide de l'état du projet (dossier vide, docs manquantes, outils non configurés).
   - `PreToolUse` : rappel non-bloquant si `PRD.md` absent avant écriture de code, protection `git push --force` sur `main`, et Auto-Snapshot avant vagues d'éditions.
   - `Stop` : vérification de fin de tour (tests/lint exécutés, `PRD.md` et `README.md` synchronisés, avec garde `continuationActive`).
-- [ ] Ajouter le moteur déterministe de **Santé documentaire & Boussole `PRD.md`** (parsing des jalons `[x]`/`[ ]`, détection des docs vides ou en dérive).
+- [x] Ajouter le moteur déterministe de **Santé documentaire & Boussole `PRD.md`** (parsing des jalons `[x]`/`[ ]`, détection des docs vides ou en dérive).
 
 ### Jalon 4 — Cockpit Unifié MCP App (IDE + Antigravity 2.0)
 

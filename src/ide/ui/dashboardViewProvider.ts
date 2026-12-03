@@ -16,11 +16,13 @@ const ALLOWED_COMMANDS = new Set<string>([
   'vibeguard.initGithubWorkflow',
   'vibeguard.initReleaseGuard',
   'vibeguard.syncAgentsMd',
+  'vibeguard.openDoc',
 ]);
 
 interface DashboardInboundMessage {
   type: 'runCommand';
   command: string;
+  arg?: string;
 }
 
 function escapeHtml(value: string): string {
@@ -65,7 +67,11 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
           return;
         }
         if (ALLOWED_COMMANDS.has(raw.command)) {
-          void vscode.commands.executeCommand(raw.command);
+          if (raw.command === 'vibeguard.openDoc' && typeof raw.arg === 'string') {
+            void vscode.commands.executeCommand(raw.command, raw.arg);
+          } else {
+            void vscode.commands.executeCommand(raw.command);
+          }
         }
       }),
       webviewView.onDidDispose(() => {
@@ -123,6 +129,22 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
         : '';
 
     const disabledAttr = state.git.isGitRepo ? '' : 'disabled';
+
+    const prdBadgeText =
+      state.prdCompass.total > 0
+        ? `${state.prdCompass.done}/${state.prdCompass.total}`
+        : state.prdCompass.hasPrd
+          ? 'OK'
+          : t('dashboard.prd.missing');
+    const prdNextHtml = state.prdCompass.nextTask
+      ? `<div class="muted prd-next" title="${escapeHtml(state.prdCompass.nextTask)}">${escapeHtml(t('dashboard.prd.next'))}: ${escapeHtml(state.prdCompass.nextTask)}</div>`
+      : '';
+    const docPillsHtml = state.prdCompass.docs
+      .map(
+        (doc) =>
+          `<button type="button" class="doc-pill doc-${doc.status}" data-command="vibeguard.openDoc" data-arg="${escapeHtml(doc.fileName)}" title="${escapeHtml(doc.fileName)} (${escapeHtml(doc.status)})">${escapeHtml(doc.shortLabel)}</button>`,
+      )
+      .join('');
 
     const setupHtml =
       state.setupActions.length > 0
@@ -403,6 +425,41 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
       opacity: 0.8;
       flex-shrink: 0;
     }
+    .prd-next {
+      margin-top: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .doc-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 8px;
+    }
+    .doc-pill {
+      appearance: none;
+      border: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.25));
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 10px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      background: var(--vscode-editor-background);
+      color: var(--vscode-foreground);
+    }
+    .doc-pill.doc-ready {
+      border-color: rgba(46, 160, 67, 0.5);
+      background: rgba(46, 160, 67, 0.14);
+    }
+    .doc-pill.doc-skeleton {
+      border-color: rgba(210, 153, 34, 0.55);
+      background: rgba(210, 153, 34, 0.14);
+    }
+    .doc-pill.doc-missing {
+      opacity: 0.65;
+    }
   </style>
 </head>
 <body>
@@ -442,6 +499,16 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
 
   ${setupHtml}
 
+  <section class="card">
+    <div class="row-between">
+      <span class="section-title">${escapeHtml(t('dashboard.prd.title'))}</span>
+      <span class="status-pill level-ok">${escapeHtml(prdBadgeText)}</span>
+    </div>
+    ${state.prdCompass.total > 0 ? `<div class="blast-track"><div class="blast-fill level-ok" style="width:${state.prdCompass.percent}%;"></div></div>` : ''}
+    ${prdNextHtml}
+    <div class="doc-pills">${docPillsHtml}</div>
+  </section>
+
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     document.querySelectorAll('[data-command]').forEach((btn) => {
@@ -450,8 +517,9 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
           return;
         }
         const command = btn.getAttribute('data-command');
+        const arg = btn.getAttribute('data-arg') || undefined;
         if (command) {
-          vscode.postMessage({ type: 'runCommand', command });
+          vscode.postMessage({ type: 'runCommand', command, arg });
         }
       });
     });

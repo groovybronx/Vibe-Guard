@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STACK_PROFILES } from '../../core/stacks/stackRegistry';
 import { buildDashboardState, type DashboardModelInput } from './dashboardModel';
 
 function createBaseInput(overrides: Partial<DashboardModelInput> = {}): DashboardModelInput {
@@ -156,5 +157,45 @@ describe('dashboardModel', () => {
       }),
     );
     expect(configured.setupActions).toEqual([]);
+  });
+
+  it('maps docHealth into prdCompass progress and doc status badges', () => {
+    const state = buildDashboardState(
+      createBaseInput({
+        docHealth: {
+          phase: 'in-progress',
+          isGitRepo: true,
+          hasEditorConfig: true,
+          hasLefthook: true,
+          stacks: { primary: STACK_PROFILES.node, all: [STACK_PROFILES.node], isPolyglot: false },
+          docs: {
+            'PRD.md': { fileName: 'PRD.md', status: 'ready', lineCount: 40 },
+            'ARCHITECTURE.md': { fileName: 'ARCHITECTURE.md', status: 'skeleton', lineCount: 2 },
+            'README.md': { fileName: 'README.md', status: 'ready', lineCount: 25 },
+            'AGENTS.md': { fileName: 'AGENTS.md', status: 'missing', lineCount: 0 },
+            'CHANGELOG.md': { fileName: 'CHANGELOG.md', status: 'missing', lineCount: 0 },
+          },
+          prdProgress: {
+            total: 4,
+            done: 3,
+            percent: 75,
+            milestones: [],
+            nextTask: 'Ship Jalon 3',
+          },
+        },
+      }),
+    );
+
+    expect(state.prdCompass.hasPrd).toBe(true);
+    expect(state.prdCompass.done).toBe(3);
+    expect(state.prdCompass.total).toBe(4);
+    expect(state.prdCompass.percent).toBe(75);
+    expect(state.prdCompass.nextTask).toBe('Ship Jalon 3');
+    expect(state.prdCompass.docs.map((d) => `${d.shortLabel}:${d.status}`)).toEqual([
+      'PRD:ready',
+      'ARCH:skeleton',
+      'README:ready',
+      'AGENTS:missing',
+    ]);
   });
 });
