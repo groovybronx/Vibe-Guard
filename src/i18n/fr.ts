@@ -346,4 +346,20 @@ export const frMessages: Messages = {
   'arch.inspector.incoming': 'Utilisé par ({count})',
   'arch.inspector.none': 'Aucun',
   'arch.folder.filesCount': '{count} fichier(s)',
+
+  // Synchronisation AGENTS.md (V2)
+  'cockpit.action.syncAgents': 'Synchroniser AGENTS.md',
+  'cockpit.action.syncAgents.missing': 'Créer AGENTS.md avec les règles du projet',
+  'cockpit.action.syncAgents.pending': '{count} nouvelle(s) règle(s)',
+  'cockpit.action.syncAgents.tooltip':
+    'Met à jour la section gérée par VibeGuard dans AGENTS.md à partir des erreurs récurrentes sans toucher aux règles manuelles.',
+  'agents.sync.confirmCreate':
+    'Créer AGENTS.md avec le contexte détecté et {count} règle(s) apprise(s) ?',
+  'agents.sync.confirmUpdate':
+    'Mettre à jour la section VibeGuard dans AGENTS.md avec {count} règle(s) apprise(s) ? Les règles manuelles restent intactes.',
+  'agents.sync.confirmButton': 'Synchroniser AGENTS.md',
+  'agents.sync.alreadyUpToDate': 'VibeGuard : AGENTS.md est déjà à jour.',
+  'agents.sync.done': 'VibeGuard : AGENTS.md synchronisé ({count} règle(s)).',
+  'agents.sync.failed': 'VibeGuard : échec de la synchronisation AGENTS.md ({error}).',
+  'agents.tracker.resetDone': 'VibeGuard : historique des règles détectées réinitialisé.',
 } as const;

@@ -23,6 +23,8 @@ export interface CockpitStateSnapshot {
   blastRadius: BlastRadiusReport | null;
   diagnosticEntries: StoredDiagnosticEntry[];
   lastTerminalFailure: TerminalFailure | null;
+  hasAgentsMd: boolean;
+  pendingAgentsRuleCount: number;
 }
 
 export type CockpitNode =
@@ -242,6 +244,19 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
         tooltip: t('cockpit.action.initGithubWorkflow.tooltip'),
         icon: 'play-circle',
         command: 'vibeguard.initGithubWorkflow',
+      });
+    }
+    if (!state.hasAgentsMd || state.pendingAgentsRuleCount > 0) {
+      setupNodes.push({
+        kind: 'action',
+        id: 'sync-agents-md',
+        label: t('cockpit.action.syncAgents'),
+        description: !state.hasAgentsMd
+          ? t('cockpit.action.syncAgents.missing')
+          : t('cockpit.action.syncAgents.pending', { count: state.pendingAgentsRuleCount }),
+        tooltip: t('cockpit.action.syncAgents.tooltip'),
+        icon: 'book',
+        command: 'vibeguard.syncAgentsMd',
       });
     }
 

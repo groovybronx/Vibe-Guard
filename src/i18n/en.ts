@@ -338,6 +338,22 @@ export const enMessages = {
   'arch.inspector.incoming': 'Used by ({count})',
   'arch.inspector.none': 'None',
   'arch.folder.filesCount': '{count} file(s)',
+
+  // AGENTS.md Sync (V2)
+  'cockpit.action.syncAgents': 'Sync AGENTS.md',
+  'cockpit.action.syncAgents.missing': 'Create AGENTS.md with project rules',
+  'cockpit.action.syncAgents.pending': '{count} new rule(s) ready',
+  'cockpit.action.syncAgents.tooltip':
+    'Updates the VibeGuard managed section in AGENTS.md from recurring errors without touching manual rules.',
+  'agents.sync.confirmCreate':
+    'Create AGENTS.md with detected project context and {count} learned rule(s)?',
+  'agents.sync.confirmUpdate':
+    'Update the VibeGuard section in AGENTS.md with {count} learned rule(s)? Manual rules will remain untouched.',
+  'agents.sync.confirmButton': 'Sync AGENTS.md',
+  'agents.sync.alreadyUpToDate': 'VibeGuard: AGENTS.md is already up to date.',
+  'agents.sync.done': 'VibeGuard: AGENTS.md synchronized ({count} rule(s)).',
+  'agents.sync.failed': 'VibeGuard: failed to sync AGENTS.md ({error}).',
+  'agents.tracker.resetDone': 'VibeGuard: learned rule history has been reset.',
 } as const;
 
 export type MessageKey = keyof typeof enMessages;

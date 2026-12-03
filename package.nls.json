@@ -13,6 +13,8 @@
   "command.initGithubWorkflow.title": "VibeGuard: Generate GitHub Actions CI workflow",
   "command.packageDebugPrompt.title": "VibeGuard: Package surgical debug prompt",
   "command.openArchitectureMap.title": "VibeGuard: Open Architecture Map",
+  "command.syncAgentsMd.title": "VibeGuard: Sync AGENTS.md",
+  "command.resetAgentsTracker.title": "VibeGuard: Reset learned rule history",
   "viewContainer.title": "VibeGuard",
   "viewContainer.panel.title": "VibeGuard Architecture",
   "view.cockpit.name": "Cockpit",

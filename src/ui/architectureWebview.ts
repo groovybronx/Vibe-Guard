@@ -19,6 +19,7 @@ export type WebviewInboundMessage =
 export interface ArchitectureWebviewProviders {
   getModifiedFiles?: () => Promise<string[]>;
   getRadarFiles?: () => Set<string>;
+  onGraphScanned?: (graph: ArchitectureGraph) => void;
 }
 
 const ROLE_COLORS: Record<ArchitectureRole, string> = {
@@ -150,6 +151,7 @@ export class ArchitectureWebviewController
       this.providers.getModifiedFiles ? this.providers.getModifiedFiles() : Promise.resolve([]),
     ]);
     this.cachedGraph = graph;
+    this.providers.onGraphScanned?.(graph);
     const radarFiles = this.providers.getRadarFiles
       ? Array.from(this.providers.getRadarFiles())
       : [];

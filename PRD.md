@@ -81,7 +81,7 @@ Point d'entrée unique dans la barre latérale d'Antigravity.
     2. **Alertes Radar (vue dédiée repliable) :** liste groupée par fichier avec compteur dans l'en-tête et accès direct à la ligne + Quick Fix.
     3. **Checklist Pre-flight (vue dédiée, repliée par défaut) :** progression visible dans le titre (ex. `3/7`) pour ne plus encombrer la barre latérale pendant le développement.
   - Supprimer les icônes cryptiques en double dans la barre d'en-tête au profit de libellés clairs et d'une hiérarchie visuelle nette (états vs actions).
-- [ ] **V2 — Synchronisation `AGENTS.md` :** Génération et mise à jour automatique des règles de projet pour l'agent IA à partir des erreurs récurrentes rencontrées par l'utilisateur.
+- [x] **V2 — Synchronisation `AGENTS.md` :** Génération et mise à jour automatique des règles de projet pour l'agent IA à partir des erreurs récurrentes rencontrées par l'utilisateur.
 
 ---
 

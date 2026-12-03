@@ -1,8 +1,23 @@
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
+import {
+  buildManagedSection,
+  detectProjectContextFromPackageJson,
+  hasSyncChanges,
+  mergeAgentsMarkdown,
+  VIBEGUARD_START_MARKER,
+} from './agents/agentsSync';
+import {
+  createInitialTrackerState,
+  deriveRecommendedRules,
+  getPendingRuleCount,
+  markRulesSynced,
+  recordOccurrence,
+  type RuleTrackerState,
+} from './agents/ruleTracker';
 import { getConfig, IGNORED_DIRECTORIES, onConfigChange } from './config';
 import { buildDebugPrompt, type DebugRadarAlert } from './debug/debugPackager';
 import { TerminalMonitor } from './debug/terminalMonitor';
@@ -39,6 +54,28 @@ import {
 import { StatusBarController } from './ui/statusBar';
 
 const execFileAsync = promisify(execFile);
+const RULE_TRACKER_STATE_KEY = 'vibeguard.ruleTrackerState';
+
+function readSafeTrackerState(workspaceState: vscode.Memento): RuleTrackerState {
+  const raw = workspaceState.get<unknown>(RULE_TRACKER_STATE_KEY);
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    'version' in raw &&
+    (raw as { version?: unknown }).version === 1 &&
+    'occurrences' in raw &&
+    typeof (raw as { occurrences?: unknown }).occurrences === 'object' &&
+    (raw as { occurrences?: unknown }).occurrences !== null
+  ) {
+    const candidate = raw as Partial<RuleTrackerState>;
+    return {
+      version: 1,
+      occurrences: candidate.occurrences ?? {},
+      syncedRuleIds: Array.isArray(candidate.syncedRuleIds) ? candidate.syncedRuleIds : [],
+    };
+  }
+  return createInitialTrackerState();
+}
 
 let outputChannel: vscode.OutputChannel | undefined;
 
@@ -96,6 +133,19 @@ export function activate(context: vscode.ExtensionContext): void {
   const gitClient = new GitClient(workspaceRoot);
   const snapshotManager = new SnapshotManager(gitClient);
   const terminalMonitor = new TerminalMonitor();
+  let trackerState = readSafeTrackerState(context.workspaceState);
+  const lastSavedRadarSignatureByFile = new Map<string, string>();
+  let recordedCycleThisSession = false;
+
+  const persistTrackerState = async (nextState: RuleTrackerState): Promise<void> => {
+    trackerState = nextState;
+    try {
+      await context.workspaceState.update(RULE_TRACKER_STATE_KEY, trackerState);
+    } catch (error: unknown) {
+      outputChannel?.appendLine(`VibeGuard tracker persist error: ${String(error)}`);
+    }
+  };
+
   const architectureWebview = new ArchitectureWebviewController(workspaceRoot, {
     getModifiedFiles: async () =>
       (await gitClient.isRepository()) ? gitClient.getDirtyFiles() : [],
@@ -105,12 +155,30 @@ export function activate(context: vscode.ExtensionContext): void {
           .getAllEntries()
           .map((entry) => toWorkspaceRelativePath(entry.uri, workspaceRoot)),
       ),
+    onGraphScanned: (graph) => {
+      if (graph.stats.cycleCount > 0 && !recordedCycleThisSession) {
+        recordedCycleThisSession = true;
+        void persistTrackerState(
+          recordOccurrence(trackerState, {
+            kind: 'architecture',
+            cycleCount: graph.stats.cycleCount,
+          }),
+        ).then(() => {
+          cockpitProvider.refresh();
+        });
+      }
+    },
   });
   const notifiedSensitiveFiles = new Set<string>();
   let blastDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   let radarDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
   const cockpitProvider = new CockpitProvider(workspaceRoot, context.workspaceState, async () => {
+    const agentsExists = await access(path.join(workspaceRoot, 'AGENTS.md'))
+      .then(() => true)
+      .catch(() => false);
+    const pendingAgentsRuleCount = getPendingRuleCount(trackerState, getLocale());
+
     const [isGitRepo, launchExists, workflowExists, ciScripts] = await Promise.all([
       gitClient.isRepository(),
       hasLaunchConfig(workspaceRoot),
@@ -128,6 +196,8 @@ export function activate(context: vscode.ExtensionContext): void {
         blastRadius: null,
         diagnosticEntries: diagnosticsController.getAllEntries(),
         lastTerminalFailure: terminalMonitor.getLastTerminalFailure(),
+        hasAgentsMd: agentsExists,
+        pendingAgentsRuleCount,
       };
     }
 
@@ -147,6 +217,8 @@ export function activate(context: vscode.ExtensionContext): void {
       blastRadius,
       diagnosticEntries: diagnosticsController.getAllEntries(),
       lastTerminalFailure: terminalMonitor.getLastTerminalFailure(),
+      hasAgentsMd: agentsExists,
+      pendingAgentsRuleCount,
     };
   });
 
@@ -162,8 +234,21 @@ export function activate(context: vscode.ExtensionContext): void {
       architectureWebview,
       { webviewOptions: { retainContextWhenHidden: true } },
     ),
-    terminalMonitor.onDidChangeFailure(() => {
-      cockpitProvider.refresh();
+    terminalMonitor.onDidChangeFailure((failure) => {
+      if (failure) {
+        void persistTrackerState(
+          recordOccurrence(trackerState, {
+            kind: 'terminal',
+            command: failure.command,
+            exitCode: failure.exitCode,
+            output: failure.output,
+          }),
+        ).then(() => {
+          cockpitProvider.refresh();
+        });
+      } else {
+        cockpitProvider.refresh();
+      }
     }),
     cockpitProvider,
     cockpitTreeView,
@@ -172,7 +257,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  const runRadarForDocument = async (document: vscode.TextDocument): Promise<number> => {
+  const runRadarForDocument = async (
+    document: vscode.TextDocument,
+    options: { recordTracker?: boolean } = {},
+  ): Promise<number> => {
     try {
       if (document.uri.scheme !== 'file') {
         return 0;
@@ -183,6 +271,23 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       const findings = await analyzeDocument(relPath, document.getText());
       diagnosticsController.updateDiagnostics(document.uri, findings);
+
+      if (options.recordTracker) {
+        const uniqueRuleIds = Array.from(new Set(findings.map((f) => f.ruleId))).sort();
+        const signature = uniqueRuleIds.join('|');
+        const prevSignature = lastSavedRadarSignatureByFile.get(relPath);
+        lastSavedRadarSignatureByFile.set(relPath, signature);
+
+        if (uniqueRuleIds.length > 0 && signature !== prevSignature) {
+          let nextState = trackerState;
+          for (const ruleId of uniqueRuleIds) {
+            nextState = recordOccurrence(nextState, { kind: 'radar', ruleId });
+          }
+          await persistTrackerState(nextState);
+          cockpitProvider.refresh();
+        }
+      }
+
       return findings.length;
     } catch (error: unknown) {
       outputChannel?.appendLine(`VibeGuard radar error: ${String(error)}`);
@@ -190,13 +295,16 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
-  const scheduleRadarScan = (document: vscode.TextDocument): void => {
+  const scheduleRadarScan = (
+    document: vscode.TextDocument,
+    options: { recordTracker?: boolean } = {},
+  ): void => {
     if (radarDebounceTimer) {
       clearTimeout(radarDebounceTimer);
     }
     const delay = Math.max(50, currentConfig.radarDebounceMs);
     radarDebounceTimer = setTimeout(() => {
-      void runRadarForDocument(document);
+      void runRadarForDocument(document, options);
     }, delay);
   };
 
@@ -787,6 +895,72 @@ export function activate(context: vscode.ExtensionContext): void {
         outputChannel?.appendLine(`VibeGuard architecture map error: ${String(error)}`);
       }
     }),
+    vscode.commands.registerCommand('vibeguard.syncAgentsMd', async () => {
+      try {
+        const agentsPath = path.join(workspaceRoot, 'AGENTS.md');
+        const pkgPath = path.join(workspaceRoot, 'package.json');
+
+        const [existingContent, pkgContent] = await Promise.all([
+          readFile(agentsPath, 'utf8').catch(() => null),
+          readFile(pkgPath, 'utf8').catch(() => null),
+        ]);
+
+        const locale = getLocale() === 'fr' ? 'fr' : 'en';
+        const projectContext = detectProjectContextFromPackageJson(
+          pkgContent,
+          path.basename(workspaceRoot),
+        );
+        const rules = deriveRecommendedRules(trackerState, locale);
+        const managedSection = buildManagedSection(rules, locale, projectContext);
+        const nextContent = mergeAgentsMarkdown(existingContent, managedSection, projectContext);
+
+        if (!hasSyncChanges(existingContent, nextContent)) {
+          void vscode.window.showInformationMessage(t('agents.sync.alreadyUpToDate'));
+          return;
+        }
+
+        const confirmMessage =
+          existingContent === null
+            ? t('agents.sync.confirmCreate', { count: rules.length })
+            : t('agents.sync.confirmUpdate', { count: rules.length });
+        const confirmBtn = t('agents.sync.confirmButton');
+        const choice = await vscode.window.showInformationMessage(
+          confirmMessage,
+          { modal: true },
+          confirmBtn,
+        );
+        if (choice !== confirmBtn) {
+          return;
+        }
+
+        await writeFile(agentsPath, nextContent, 'utf8');
+        await persistTrackerState(markRulesSynced(trackerState, rules));
+        cockpitProvider.refresh();
+
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(agentsPath));
+        const editor = await vscode.window.showTextDocument(doc, { preview: false });
+        const markerLine = nextContent
+          .split('\n')
+          .findIndex((line) => line.includes(VIBEGUARD_START_MARKER));
+        if (markerLine >= 0) {
+          const range = new vscode.Range(markerLine, 0, markerLine, 0);
+          editor.selection = new vscode.Selection(range.start, range.start);
+          editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
+        }
+
+        void vscode.window.showInformationMessage(t('agents.sync.done', { count: rules.length }));
+      } catch (error: unknown) {
+        outputChannel?.appendLine(`VibeGuard AGENTS.md sync error: ${String(error)}`);
+        void vscode.window.showErrorMessage(t('agents.sync.failed', { error: String(error) }));
+      }
+    }),
+    vscode.commands.registerCommand('vibeguard.resetAgentsTracker', async () => {
+      lastSavedRadarSignatureByFile.clear();
+      recordedCycleThisSession = false;
+      await persistTrackerState(createInitialTrackerState());
+      cockpitProvider.refresh();
+      void vscode.window.showInformationMessage(t('agents.tracker.resetDone'));
+    }),
   );
 
   context.subscriptions.push(
@@ -816,7 +990,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // Radar listeners
   context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument((document) => {
-      scheduleRadarScan(document);
+      scheduleRadarScan(document, { recordTracker: true });
     }),
     vscode.workspace.onDidOpenTextDocument((document) => {
       void runRadarForDocument(document);

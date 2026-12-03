@@ -14,6 +14,7 @@
 - **1-Click GitHub Guard (`vibeguard.initGithubRepo`, `vibeguard.initGithubWorkflow`)**: Contextual Cockpit actions to create a Private/Public GitHub repository (with blocking secret/env leak checks before any public push) and generate a `.github/workflows/ci.yml` tailored to your `package.json` scripts.
 - **Surgical Debug Packager (`vibeguard.packageDebugPrompt`)**: Captures failed terminal commands via Shell Integration (or editor selection / quick input), strips ANSI codes, redacts secrets (`[REDACTED_BY_VIBEGUARD]`), attaches a bounded recent Git diff and active Radar alerts, and copies a structured 3-step debug prompt (_Hypothesis -> Root cause -> Minimal fix_) to the clipboard.
 - **Living Architecture Map (`vibeguard.openArchitectureMap`)**: Interactive 100% local Webview rendering your workspace across 4 color-coded layers (**Frontend**, **Backend**, **Database**, **External APIs**) with dependency connections, layer filtering, and click-to-open file navigation.
+- **Automatic `AGENTS.md` Sync (`vibeguard.syncAgentsMd`)**: Tracks recurring local Radar alerts, terminal command failures, and dependency cycles, and safely merges learned project rules into `AGENTS.md` inside `<!-- VIBEGUARD:START/END -->` markers without touching your manual rules.
 - **EN / FR Localization (`vibeguard.language`)**: Automatic or manual switching (`auto`, `en`, `fr`) across the manifest, Cockpit, status bar, Radar diagnostics, and fix prompts.
 
 ## Privacy
