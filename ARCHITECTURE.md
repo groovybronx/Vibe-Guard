@@ -61,6 +61,9 @@ src/
 │   ├── ruleTracker.test.ts      # Tests unitaires Vitest sur les seuils, la déduplication et EN/FR
 │   ├── agentsSync.ts            # Générateur et fusion non-destructive de AGENTS.md (VIBEGUARD:START/END)
 │   └── agentsSync.test.ts       # Tests unitaires Vitest sur la création, mise à jour et préservation manuelle
+├── release/
+│   ├── releaseGuard.ts          # Détection pure de profil (node/python/simple) et génération release-please + CHANGELOG.md
+│   └── releaseGuard.test.ts     # Tests unitaires Vitest sur releaseGuard
 └── ui/
     ├── architectureWebview.ts   # Webview interactive 3 vues (Modules, Focus, File) avec Pan & Zoom et CSP stricte
     ├── dashboardModel.ts        # Modèle pur du Tableau de bord (Blast Radius, Setup Guard, état terminal)

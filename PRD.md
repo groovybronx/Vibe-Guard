@@ -82,6 +82,10 @@ Point d'entrée unique dans la barre latérale d'Antigravity.
     3. **Checklist Pre-flight (vue dédiée, repliée par défaut) :** progression visible dans le titre (ex. `3/7`) pour ne plus encombrer la barre latérale pendant le développement.
   - Supprimer les icônes cryptiques en double dans la barre d'en-tête au profit de libellés clairs et d'une hiérarchie visuelle nette (états vs actions).
 - [x] **V2 — Synchronisation `AGENTS.md` :** Génération et mise à jour automatique des règles de projet pour l'agent IA à partir des erreurs récurrentes rencontrées par l'utilisateur.
+- [x] **V2.4 — Release & Changelog Guard (`release-please` + Conventional Commits) :**
+  - Action contextuelle en 1 clic dans le _Setup Guard_ (affichée uniquement lorsqu'un dépôt GitHub est connecté et que `release-please` n'est pas encore configuré) pour générer `.github/workflows/release-please.yml`, `release-please-config.json`, `.release-please-manifest.json` et un `CHANGELOG.md` initial (format _Keep a Changelog_).
+  - Injection automatique d'une règle **Conventional Commits** dans le bloc géré d'`AGENTS.md` pour que l'agent IA du projet applique la convention sans friction.
+  - Contrôle automatique dans la _Pre-flight Checklist_ et mini-guide pédagogique en 3 étapes après génération.
 
 ---
 

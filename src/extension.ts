@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { access, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
@@ -27,6 +27,11 @@ import { SnapshotManager } from './git/snapshotManager';
 import { getLocale, resolveLocale, setLocale, t } from './i18n';
 import { analyzeDocument, isSupportedRadarFile } from './radar/analyzer';
 import { buildFixPrompt } from './radar/promptBuilder';
+import {
+  detectReleaseProjectProfile,
+  generateReleaseGuardFiles,
+  inspectReleaseSetup,
+} from './release/releaseGuard';
 import { detectWorkspaceStack, hasLaunchConfig, writeLaunchConfig } from './setup/debugConfig';
 import { protectEnvInGitignore } from './setup/envGuard';
 import {
@@ -177,17 +182,32 @@ export function activate(context: vscode.ExtensionContext): void {
   let radarDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
   const dashboardViewProvider = new DashboardViewProvider(async () => {
-    const [agentsExists, gitignoreContent, isGitRepo, launchExists, workflowExists, ciScripts] =
-      await Promise.all([
-        access(path.join(workspaceRoot, 'AGENTS.md'))
-          .then(() => true)
-          .catch(() => false),
-        readFile(path.join(workspaceRoot, '.gitignore'), 'utf8').catch(() => null),
-        gitClient.isRepository(),
-        hasLaunchConfig(workspaceRoot),
-        hasGithubWorkflow(workspaceRoot),
-        getWorkspaceCiScripts(workspaceRoot),
-      ]);
+    const [
+      agentsExists,
+      gitignoreContent,
+      isGitRepo,
+      launchExists,
+      workflowExists,
+      ciScripts,
+      releaseWorkflowExists,
+      releaseConfigExists,
+    ] = await Promise.all([
+      access(path.join(workspaceRoot, 'AGENTS.md'))
+        .then(() => true)
+        .catch(() => false),
+      readFile(path.join(workspaceRoot, '.gitignore'), 'utf8').catch(() => null),
+      gitClient.isRepository(),
+      hasLaunchConfig(workspaceRoot),
+      hasGithubWorkflow(workspaceRoot),
+      getWorkspaceCiScripts(workspaceRoot),
+      access(path.join(workspaceRoot, '.github', 'workflows', 'release-please.yml'))
+        .then(() => true)
+        .catch(() => false),
+      access(path.join(workspaceRoot, 'release-please-config.json'))
+        .then(() => true)
+        .catch(() => false),
+    ]);
+    const hasReleaseGuard = releaseWorkflowExists || releaseConfigExists;
 
     const locale = getLocale() === 'fr' ? 'fr' : 'en';
     const pendingAgentsRuleCount = getPendingRuleCount(trackerState, locale);
@@ -202,6 +222,7 @@ export function activate(context: vscode.ExtensionContext): void {
         hasLaunchConfig: launchExists,
         hasGithubWorkflow: workflowExists,
         hasDetectableCiScripts: ciScripts.length > 0,
+        hasReleaseGuard,
         isEnvIgnored,
         hasAgentsMd: agentsExists,
         pendingAgentsRuleCount,
@@ -228,6 +249,7 @@ export function activate(context: vscode.ExtensionContext): void {
       hasLaunchConfig: launchExists,
       hasGithubWorkflow: workflowExists,
       hasDetectableCiScripts: ciScripts.length > 0,
+      hasReleaseGuard,
       isEnvIgnored,
       hasAgentsMd: agentsExists,
       pendingAgentsRuleCount,
@@ -1036,6 +1058,99 @@ export function activate(context: vscode.ExtensionContext): void {
       await persistTrackerState(createInitialTrackerState());
       refreshCockpitViews();
       void vscode.window.showInformationMessage(t('agents.tracker.resetDone'));
+    }),
+    vscode.commands.registerCommand('vibeguard.initReleaseGuard', async () => {
+      try {
+        const isRepo = await gitClient.isRepository();
+        const hasRemote = isRepo ? await gitClient.hasRemoteOrigin() : false;
+        if (!isRepo || !hasRemote) {
+          void vscode.window.showWarningMessage(t('releaseGuard.needGitRemote'));
+          return;
+        }
+
+        const candidateFiles = [
+          'package.json',
+          'pyproject.toml',
+          '.github/workflows/release-please.yml',
+          'release-please-config.json',
+          'CHANGELOG.md',
+        ];
+        const existingPaths = (
+          await Promise.all(
+            candidateFiles.map(async (rel) =>
+              (await access(path.join(workspaceRoot, rel))
+                .then(() => true)
+                .catch(() => false))
+                ? rel
+                : null,
+            ),
+          )
+        ).filter((p): p is string => p !== null);
+
+        const status = inspectReleaseSetup(existingPaths);
+        if (status.hasWorkflowOrConfig) {
+          const overwriteBtn = t('releaseGuard.overwriteButton');
+          const choice = await vscode.window.showWarningMessage(
+            t('releaseGuard.overwriteConfirm'),
+            { modal: true },
+            overwriteBtn,
+          );
+          if (choice !== overwriteBtn) {
+            return;
+          }
+        }
+
+        const [packageJsonContent, pyprojectContent] = await Promise.all([
+          readFile(path.join(workspaceRoot, 'package.json'), 'utf8').catch(() => null),
+          readFile(path.join(workspaceRoot, 'pyproject.toml'), 'utf8').catch(() => null),
+        ]);
+
+        const profile = detectReleaseProjectProfile(
+          existingPaths,
+          packageJsonContent,
+          pyprojectContent,
+        );
+        const generated = generateReleaseGuardFiles(profile, 'main', {
+          hasExistingChangelog: status.hasChangelog,
+        });
+
+        const workflowPath = path.join(workspaceRoot, '.github', 'workflows', 'release-please.yml');
+        const configPath = path.join(workspaceRoot, 'release-please-config.json');
+        const manifestPath = path.join(workspaceRoot, '.release-please-manifest.json');
+        const changelogPath = path.join(workspaceRoot, 'CHANGELOG.md');
+
+        await mkdir(path.dirname(workflowPath), { recursive: true });
+        const writes: Promise<void>[] = [
+          writeFile(workflowPath, generated.workflowYaml, 'utf8'),
+          writeFile(configPath, generated.configJson, 'utf8'),
+          writeFile(manifestPath, generated.manifestJson, 'utf8'),
+        ];
+        if (generated.changelogMd !== null) {
+          writes.push(writeFile(changelogPath, generated.changelogMd, 'utf8'));
+        }
+        await Promise.all(writes);
+        refreshCockpitViews();
+
+        const targetToOpen = generated.changelogMd !== null ? changelogPath : workflowPath;
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(targetToOpen));
+        await vscode.window.showTextDocument(doc, { preview: false });
+
+        const openWorkflowBtn = t('releaseGuard.openWorkflow');
+        const action = await vscode.window.showInformationMessage(
+          t('releaseGuard.created', {
+            type: profile.releaseType,
+            version: profile.version,
+          }),
+          openWorkflowBtn,
+        );
+        if (action === openWorkflowBtn) {
+          const wfDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(workflowPath));
+          await vscode.window.showTextDocument(wfDoc, { preview: false });
+        }
+      } catch (error: unknown) {
+        outputChannel?.appendLine(`VibeGuard release guard error: ${String(error)}`);
+        void vscode.window.showErrorMessage(t('releaseGuard.failed', { error: String(error) }));
+      }
     }),
   );
 

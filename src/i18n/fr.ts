@@ -377,4 +377,19 @@ export const frMessages: Messages = {
   'dashboard.btn.debug': 'Debug chirurgical',
   'dashboard.section.setup': 'Setup Guard',
   'radar.view.badgeTooltip': '{count} alerte(s) Radar détectée(s)',
+
+  // Release & Changelog Guard (V2.4 / v0.9.0)
+  'preflight.auto.release.label': 'Changelog & Release',
+  'preflight.auto.release.pass': 'Workflow release-please et CHANGELOG.md détectés',
+  'preflight.auto.release.fail':
+    'Configurez Release & Changelog Guard pour automatiser les releases et CHANGELOG.md',
+  'releaseGuard.needGitRemote':
+    'VibeGuard : initialisez Git et connectez un dépôt GitHub avant de configurer Release & Changelog Guard.',
+  'releaseGuard.overwriteConfirm':
+    'La configuration release-please existe déjà. Remplacer le workflow et les fichiers de config ? (CHANGELOG.md existant préservé)',
+  'releaseGuard.overwriteButton': 'Remplacer la config',
+  'releaseGuard.created':
+    'VibeGuard : Release & Changelog Guard configuré ({type} v{version}). 1. Committez en feat:/fix: (guidé par AGENTS.md) · 2. Poussez sur main · 3. Validez la Release PR créée sur GitHub.',
+  'releaseGuard.openWorkflow': 'Ouvrir le workflow',
+  'releaseGuard.failed': 'VibeGuard : échec de configuration Release & Changelog Guard ({error}).',
 } as const;

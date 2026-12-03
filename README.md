@@ -23,13 +23,13 @@ Ship fast with AI agents in **Antigravity** and **VS Code** — without leaking 
 
 AI coding agents can build features in minutes, but a single bad prompt can silently break a repository or expose sensitive credentials. VibeGuard sits quietly in your IDE and catches the common failure modes before they cost you time or money.
 
-| Problem | How VibeGuard solves it |
-| :--- | :--- |
-| An agent overwrites 15 files with no clean backup | **Isolated Git Snapshots** & **1-Click Rollback** without polluting `main` |
-| Hardcoded API keys or `.env` files pushed to GitHub | **Local Security Radar** & **Public Push Guard** block leaks before they happen |
-| A broken `useEffect` triggers an infinite API billing loop | **Cost Loop Detection** flags runaway calls on save in `< 150ms` |
-| Endless *"it doesn't work"* debug loops with your AI agent | **Surgical Debug Packager** builds a clean, redacted *Hypothesis → Cause → Minimal Fix* prompt |
-| Hard to see how files, modules, and APIs connect | **Living Architecture Map** in your bottom panel (*Modules*, *Focus*, and *File* views) |
+| Problem                                                    | How VibeGuard solves it                                                                        |
+| :--------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| An agent overwrites 15 files with no clean backup          | **Isolated Git Snapshots** & **1-Click Rollback** without polluting `main`                     |
+| Hardcoded API keys or `.env` files pushed to GitHub        | **Local Security Radar** & **Public Push Guard** block leaks before they happen                |
+| A broken `useEffect` triggers an infinite API billing loop | **Cost Loop Detection** flags runaway calls on save in `< 150ms`                               |
+| Endless _"it doesn't work"_ debug loops with your AI agent | **Surgical Debug Packager** builds a clean, redacted _Hypothesis → Cause → Minimal Fix_ prompt |
+| Hard to see how files, modules, and APIs connect           | **Living Architecture Map** in your bottom panel (_Modules_, _Focus_, and _File_ views)        |
 
 ---
 
@@ -58,6 +58,7 @@ VibeGuard follows the **Setup Guard** principle: **zero visual noise**. Setup ac
   - Creates a **Private** or **Public** GitHub repository directly from the IDE.
   - **Public Push Safety Guard**: Blocks public creation/push if `.env` is exposed or critical secrets are detected.
   - Generates a `.github/workflows/ci.yml` tailored strictly to the scripts present in your `package.json`.
+- **Release & Changelog Guard (`vibeguard.initReleaseGuard`)**: Appears once Git + a GitHub remote are connected and generates `.github/workflows/release-please.yml`, `release-please-config.json`, `.release-please-manifest.json`, and an initial `CHANGELOG.md` (without overwriting existing changelogs), paired with a **Conventional Commits** rule in `AGENTS.md` and an automatic Pre-flight check.
 
 ### Live Guard — Code fast without breaking things
 
@@ -73,18 +74,18 @@ VibeGuard follows the **Setup Guard** principle: **zero visual noise**. Setup ac
 
 ### Debug & Memory Guard — Fix once, remember forever
 
-- **Surgical Debug Packager (`vibeguard.packageDebugPrompt`)**: Captures failed terminal commands via Shell Integration, strips ANSI noise, redacts secrets (`[REDACTED_BY_VIBEGUARD]`), attaches a bounded recent Git diff and active Radar alerts, and copies a structured 3-step prompt (*1. Hypothesis → 2. Root cause → 3. Minimal fix*).
+- **Surgical Debug Packager (`vibeguard.packageDebugPrompt`)**: Captures failed terminal commands via Shell Integration, strips ANSI noise, redacts secrets (`[REDACTED_BY_VIBEGUARD]`), attaches a bounded recent Git diff and active Radar alerts, and copies a structured 3-step prompt (_1. Hypothesis → 2. Root cause → 3. Minimal fix_).
 - **Automatic `AGENTS.md` Sync (`vibeguard.syncAgentsMd`)**: Tracks recurring Radar alerts, terminal failures, and dependency cycles, then safely merges learned rules into `AGENTS.md` inside `<!-- VIBEGUARD:START/END -->` markers without touching your manual rules.
 
 ---
 
 ## Living Architecture Map
 
-Explore any codebase — from small prototypes to 500+ file repositories — directly in your **bottom panel** (next to *Terminal* and *Output*) or in a full editor tab.
+Explore any codebase — from small prototypes to 500+ file repositories — directly in your **bottom panel** (next to _Terminal_ and _Output_) or in a full editor tab.
 
 - **Modules View**: Top-down 2D graph grouping files into logical units with weighted import arrows and automatic circular dependency detection.
-- **Focus View**: Centers on your active editor file with an adjustable **Depth slider (1–4)**, color-coded edges (*Outgoing*, *Incoming*, *External APIs*, *Cycles*), and live editor tracking.
-- **File View**: Instant breakdown of exported symbols (`Function`, `Class`, `Interface`, `Type`, `Variable`), *Uses*, and *Imported by* links.
+- **Focus View**: Centers on your active editor file with an adjustable **Depth slider (1–4)**, color-coded edges (_Outgoing_, _Incoming_, _External APIs_, _Cycles_), and live editor tracking.
+- **File View**: Instant breakdown of exported symbols (`Function`, `Class`, `Interface`, `Type`, `Variable`), _Uses_, and _Imported by_ links.
 - **Interactive Navigation**: Smooth pan & zoom, color legends, and click-to-open navigation.
 
 ---
@@ -114,8 +115,8 @@ npm run package
 
 Open Settings (`Cmd+,` / `Ctrl+,`) or click the gear icon in the VibeGuard Dashboard:
 
-| Setting | Default | Description |
-| :--- | :--- | :--- |
+| Setting              | Default  | Description                                                                                      |
+| :------------------- | :------- | :----------------------------------------------------------------------------------------------- |
 | `vibeguard.language` | `"auto"` | Switch UI, Radar diagnostics, and generated prompts between `auto`, `en`, and `fr` in real time. |
 
 ---
@@ -123,5 +124,5 @@ Open Settings (`Cmd+,` / `Ctrl+,`) or click the gear icon in the VibeGuard Dashb
 ## Privacy and Performance
 
 - **100% Local Analysis**: All Git checks, static security/cost scans, architecture graphs, and debug packagers run locally on your machine.
-- **Zero LLM Calls & Zero Telemetry**: Your source code and secrets never leave your computer. *(Network calls are strictly limited to explicit, user-confirmed GitHub repository creation actions.)*
+- **Zero LLM Calls & Zero Telemetry**: Your source code and secrets never leave your computer. _(Network calls are strictly limited to explicit, user-confirmed GitHub repository creation actions.)_
 - **Low Overhead**: Asynchronous, debounced scans targeting `< 150ms` per file, with automatic exclusions (`node_modules`, `.git`, `dist`, `.next`, `.worktrees`, `.turbo`, etc.).

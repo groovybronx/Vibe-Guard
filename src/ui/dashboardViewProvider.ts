@@ -13,6 +13,7 @@ const ALLOWED_COMMANDS = new Set<string>([
   'vibeguard.initDebugConfig',
   'vibeguard.initGithubRepo',
   'vibeguard.initGithubWorkflow',
+  'vibeguard.initReleaseGuard',
   'vibeguard.syncAgentsMd',
 ]);
 

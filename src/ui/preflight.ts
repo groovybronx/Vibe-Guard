@@ -71,6 +71,7 @@ export interface AutoPreflightInput {
   isGitRepo: boolean;
   gitignoreContent: string | null;
   criticalSecretsCount: number;
+  hasReleaseGuard?: boolean;
 }
 
 /**
@@ -80,7 +81,7 @@ export function evaluateAutoPreflightChecks(input: AutoPreflightInput): AutoPref
   const envIgnored =
     input.gitignoreContent !== null && isEnvIgnoredInGitignore(input.gitignoreContent);
 
-  return [
+  const items: AutoPreflightItem[] = [
     {
       id: 'git-initialized',
       label: t('preflight.auto.git.label'),
@@ -103,6 +104,19 @@ export function evaluateAutoPreflightChecks(input: AutoPreflightInput): AutoPref
           : t('preflight.auto.secrets.fail', { count: input.criticalSecretsCount }),
     },
   ];
+
+  if (input.hasReleaseGuard !== undefined) {
+    items.push({
+      id: 'release-changelog-guard',
+      label: t('preflight.auto.release.label'),
+      passed: input.hasReleaseGuard,
+      detail: input.hasReleaseGuard
+        ? t('preflight.auto.release.pass')
+        : t('preflight.auto.release.fail'),
+    });
+  }
+
+  return items;
 }
 
 /**

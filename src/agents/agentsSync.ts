@@ -127,6 +127,12 @@ export function buildManagedSection(
   }
 
   lines.push('');
+  lines.push(
+    locale === 'fr'
+      ? '- **Conventional Commits :** Préfixez toujours vos messages de commit avec `feat:`, `fix:`, `refactor:`, `docs:` ou `chore:` pour alimenter automatiquement `release-please` et `CHANGELOG.md`.'
+      : '- **Conventional Commits:** Always prefix commit messages with `feat:`, `fix:`, `refactor:`, `docs:`, or `chore:` so `release-please` and `CHANGELOG.md` update automatically.',
+  );
+
   if (rules.length === 0) {
     lines.push(
       locale === 'fr'
