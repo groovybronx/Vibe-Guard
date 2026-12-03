@@ -2,7 +2,9 @@ import { access, readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { t } from '../../core/i18n';
+import { hasDependabotConfig } from '../../core/github/githubSecurity';
 import { inspectReleaseSetup } from '../../core/release/releaseGuard';
+import { hasLefthookConfig } from '../../core/setup/hooksGuard';
 import type { StoredDiagnosticEntry } from './diagnostics';
 import {
   type AutoPreflightItem,
@@ -115,11 +117,18 @@ export class PreflightViewProvider
     ).filter((p): p is string => p !== null);
     const releaseStatus = inspectReleaseSetup(existingReleasePaths);
 
+    const [hasLefthook, hasDependabot] = await Promise.all([
+      hasLefthookConfig(this.workspaceRoot),
+      hasDependabotConfig(this.workspaceRoot),
+    ]);
+
     const autoItems = evaluateAutoPreflightChecks({
       isGitRepo: input.isGitRepo,
       gitignoreContent,
       criticalSecretsCount,
       hasReleaseGuard: releaseStatus.hasWorkflowOrConfig && releaseStatus.hasChangelog,
+      hasLefthookConfig: hasLefthook,
+      hasDependabotConfig: hasDependabot,
     });
 
     const manualState = this.workspaceState.get<PreflightStateMap>(PREFLIGHT_STATE_KEY, {});

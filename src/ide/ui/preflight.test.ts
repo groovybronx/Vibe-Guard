@@ -59,6 +59,18 @@ describe('evaluateAutoPreflightChecks', () => {
     });
     expect(failing[3]?.passed).toBe(false);
   });
+
+  it('includes lefthook and dependabot checks when provided', () => {
+    const items = evaluateAutoPreflightChecks({
+      isGitRepo: true,
+      gitignoreContent: '.env*\n',
+      criticalSecretsCount: 0,
+      hasLefthookConfig: true,
+      hasDependabotConfig: false,
+    });
+    expect(items.find((i) => i.id === 'lefthook-hooks')?.passed).toBe(true);
+    expect(items.find((i) => i.id === 'dependabot-config')?.passed).toBe(false);
+  });
 });
 
 describe('manual preflight state persistence helpers', () => {

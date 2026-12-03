@@ -163,4 +163,34 @@ export const frMessages: Messages = {
     'VibeGuard : Release & Changelog Guard configuré ({type} v{version}). 1. Committez en feat:/fix: (guidé par AGENTS.md) · 2. Poussez sur main · 3. Validez la Release PR créée sur GitHub.',
   'releaseGuard.openWorkflow': 'Ouvrir le workflow',
   'releaseGuard.failed': 'VibeGuard : échec de configuration Release & Changelog Guard ({error}).',
+  'preflight.auto.lefthook.label': 'Hooks Git (Lefthook)',
+  'preflight.auto.lefthook.pass':
+    'lefthook.yml détecté pour les contrôles pre-commit et commit-msg',
+  'preflight.auto.lefthook.fail':
+    'Configurez Lefthook + Gitleaks pour bloquer les secrets avant commit',
+  'preflight.auto.dependabot.label': 'Configuration Dependabot',
+  'preflight.auto.dependabot.pass': '.github/dependabot.yml détecté',
+  'preflight.auto.dependabot.fail': 'Configurez Sécurité GitHub & Dependabot pour les dépendances',
+  'quality.created': 'VibeGuard : socle qualité configuré pour {stacks} ({files}).',
+  'quality.alreadyConfigured': 'VibeGuard : le socle qualité du workspace est déjà à jour.',
+  'quality.withWarnings': 'VibeGuard : socle qualité appliqué avec remarques : {warnings}',
+  'quality.failed': 'VibeGuard : échec de configuration du socle qualité ({error}).',
+  'hooks.needGit': 'VibeGuard : initialisez d’abord Git avant de configurer les hooks Lefthook.',
+  'hooks.overwriteConfirm': 'lefthook.yml existe déjà. Le remplacer selon les stacks détectées ?',
+  'hooks.overwriteButton': 'Remplacer lefthook.yml',
+  'hooks.installed': 'VibeGuard : lefthook.yml créé et hooks Git installés ({stacks}).',
+  'hooks.missingTools':
+    'VibeGuard : lefthook.yml créé. Outil(s) CLI absent(s) : {tools}. Les hooks resteront non-bloquants tant qu’ils ne sont pas installés.',
+  'hooks.copyInstallCmd': 'Copier la commande d’installation',
+  'hooks.installCmdCopied': 'VibeGuard : commande d’installation copiée dans le presse-papiers.',
+  'hooks.failed': 'VibeGuard : échec de configuration des hooks Git ({error}).',
+  'github.security.needGitRemote':
+    'VibeGuard : connectez d’abord un remote GitHub origin avant de configurer la sécurité.',
+  'github.security.noAuth':
+    'VibeGuard : aucune session GitHub trouvée. Exécutez `gh auth login` ou connectez-vous à GitHub dans l’IDE.',
+  'github.security.summary':
+    'VibeGuard : sécurité GitHub configurée pour {repo} ({enabled} activée(s), {skipped} ignorée(s) selon le plan).',
+  'github.security.privateFreeNote':
+    ' En dépôt privé GitHub Free, Push Protection / CodeQL / Rulesets sont ignorés ; Gitleaks + Lefthook compensent en local.',
+  'github.security.failed': 'VibeGuard : échec de configuration de la sécurité GitHub ({error}).',
 };

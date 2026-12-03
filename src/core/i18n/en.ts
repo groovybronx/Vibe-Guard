@@ -159,6 +159,36 @@ export const enMessages = {
     'VibeGuard: Release & Changelog Guard configured ({type} v{version}). 1. Commit using feat:/fix: (guided by AGENTS.md) · 2. Push to main · 3. Merge the auto-created Release PR on GitHub.',
   'releaseGuard.openWorkflow': 'Open workflow',
   'releaseGuard.failed': 'VibeGuard: failed to configure Release & Changelog Guard ({error}).',
+  'preflight.auto.lefthook.label': 'Git Hooks (Lefthook)',
+  'preflight.auto.lefthook.pass': 'lefthook.yml detected for pre-commit and commit-msg guards',
+  'preflight.auto.lefthook.fail':
+    'Configure Lefthook + Gitleaks hooks to catch secrets before commit',
+  'preflight.auto.dependabot.label': 'Dependabot Config',
+  'preflight.auto.dependabot.pass': '.github/dependabot.yml detected',
+  'preflight.auto.dependabot.fail': 'Configure GitHub Security & Dependabot for dependency updates',
+  'quality.created': 'VibeGuard: Workspace quality baseline configured for {stacks} ({files}).',
+  'quality.alreadyConfigured': 'VibeGuard: Workspace quality baseline is already up to date.',
+  'quality.withWarnings': 'VibeGuard: Quality baseline applied with notices: {warnings}',
+  'quality.failed': 'VibeGuard: failed to configure workspace quality ({error}).',
+  'hooks.needGit': 'VibeGuard: initialize Git first before configuring Lefthook hooks.',
+  'hooks.overwriteConfirm':
+    'lefthook.yml already exists. Replace it with the detected stack rules?',
+  'hooks.overwriteButton': 'Replace lefthook.yml',
+  'hooks.installed': 'VibeGuard: lefthook.yml created and Git hooks installed ({stacks}).',
+  'hooks.missingTools':
+    'VibeGuard: lefthook.yml created. Missing optional CLI(s): {tools}. Hooks will skip them gracefully until installed.',
+  'hooks.copyInstallCmd': 'Copy install command',
+  'hooks.installCmdCopied': 'VibeGuard: install command copied to clipboard.',
+  'hooks.failed': 'VibeGuard: failed to configure Git hooks ({error}).',
+  'github.security.needGitRemote':
+    'VibeGuard: connect a GitHub origin remote before configuring repository security.',
+  'github.security.noAuth':
+    'VibeGuard: no GitHub authentication found. Run `gh auth login` or sign in to GitHub in the IDE.',
+  'github.security.summary':
+    'VibeGuard: GitHub security configured for {repo} ({enabled} enabled, {skipped} skipped by plan).',
+  'github.security.privateFreeNote':
+    ' Private Free repos skip Push Protection / CodeQL / Rulesets; local Gitleaks + Lefthook compensate.',
+  'github.security.failed': 'VibeGuard: GitHub security configuration failed ({error}).',
 } as const;
 
 export type MessageKey = keyof typeof enMessages;

@@ -186,6 +186,18 @@ export class GitClient {
   }
 
   /**
+   * Returns the configured `origin` remote URL, or `null` if absent.
+   */
+  public async getRemoteOriginUrl(): Promise<string | null> {
+    const result = await this.run(['remote', 'get-url', 'origin']);
+    if (!result.ok) {
+      return null;
+    }
+    const url = result.stdout.trim();
+    return url.length > 0 ? url : null;
+  }
+
+  /**
    * Adds `origin` (if absent) and pushes the target branch with upstream tracking.
    */
   public async addRemoteAndPush(remoteUrl: string, branch = 'main'): Promise<GitCommandResult> {

@@ -2,9 +2,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { STACK_PROFILES } from '../stacks/stackRegistry';
 import { isValidRepoSlug, normalizeRepoSlug, selectGithubCreationStrategy } from './githubGuard';
 import {
   buildGithubCiWorkflow,
+  buildPolyglotGithubCiWorkflow,
   detectAvailableCiScripts,
   detectPackageManager,
   writeGithubCiWorkflow,
@@ -75,5 +77,16 @@ describe('githubWorkflow', () => {
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('builds polyglot CI workflow for Python and Go stacks', () => {
+    const yaml = buildPolyglotGithubCiWorkflow([STACK_PROFILES.python, STACK_PROFILES.go]);
+    expect(yaml).not.toBeNull();
+    expect(yaml).toContain('actions/setup-python@v5');
+    expect(yaml).toContain('ruff check .');
+    expect(yaml).toContain('actions/setup-go@v5');
+    expect(yaml).toContain('go test ./...');
+
+    expect(buildPolyglotGithubCiWorkflow([STACK_PROFILES.generic])).toBeNull();
   });
 });

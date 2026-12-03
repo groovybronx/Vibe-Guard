@@ -28,6 +28,16 @@ import {
   isSupportedRadarFile,
 } from '../core/radar/analyzer';
 import {
+  configureGithubRepoSecurity,
+  createFetchGithubTransport,
+  createGhCliTransport,
+  type GithubApiTransport,
+  type GithubRepoTarget,
+  hasDependabotConfig,
+  parseGithubOwnerRepo,
+  writeDependabotConfig,
+} from '../core/github/githubSecurity';
+import {
   detectReleaseProjectProfile,
   generateReleaseGuardFiles,
   inspectReleaseSetup,
@@ -44,10 +54,21 @@ import {
   selectGithubCreationStrategy,
 } from '../core/setup/githubGuard';
 import {
-  getWorkspaceCiScripts,
+  hasDetectableCi,
   hasGithubWorkflow,
   writeGithubCiWorkflow,
 } from '../core/setup/githubWorkflow';
+import {
+  detectExternalTools,
+  hasLefthookConfig,
+  installLefthookHooks,
+  writeLefthookConfig,
+} from '../core/setup/hooksGuard';
+import {
+  applyWorkspaceQualityBaseline,
+  hasWorkspaceQualityBaseline,
+} from '../core/setup/workspaceQuality';
+import { detectWorkspaceStacks } from '../core/stacks/stackRegistry';
 import type { BlastRadiusLevel, SnapshotMeta, VibeGuardConfig } from '../core/types';
 import { getConfig, IGNORED_DIRECTORIES, onConfigChange } from './config';
 import { buildDashboardState } from './ui/dashboardModel';
@@ -162,9 +183,12 @@ export function activate(context: vscode.ExtensionContext): void {
       isGitRepo,
       launchExists,
       workflowExists,
-      ciScripts,
+      detectableCi,
       releaseWorkflowExists,
       releaseConfigExists,
+      hasQualityBaseline,
+      hasLefthook,
+      hasDependabot,
     ] = await Promise.all([
       access(path.join(workspaceRoot, 'AGENTS.md'))
         .then(() => true)
@@ -173,13 +197,16 @@ export function activate(context: vscode.ExtensionContext): void {
       gitClient.isRepository(),
       hasLaunchConfig(workspaceRoot),
       hasGithubWorkflow(workspaceRoot),
-      getWorkspaceCiScripts(workspaceRoot),
+      hasDetectableCi(workspaceRoot),
       access(path.join(workspaceRoot, '.github', 'workflows', 'release-please.yml'))
         .then(() => true)
         .catch(() => false),
       access(path.join(workspaceRoot, 'release-please-config.json'))
         .then(() => true)
         .catch(() => false),
+      hasWorkspaceQualityBaseline(workspaceRoot),
+      hasLefthookConfig(workspaceRoot),
+      hasDependabotConfig(workspaceRoot),
     ]);
     const hasReleaseGuard = releaseWorkflowExists || releaseConfigExists;
 
@@ -194,11 +221,14 @@ export function activate(context: vscode.ExtensionContext): void {
         hasRemoteOrigin: false,
         hasLaunchConfig: launchExists,
         hasGithubWorkflow: workflowExists,
-        hasDetectableCiScripts: ciScripts.length > 0,
+        hasDetectableCiScripts: detectableCi,
         hasReleaseGuard,
         isEnvIgnored,
         hasAgentsMd: agentsExists,
         pendingAgentsRuleCount,
+        hasWorkspaceQuality: hasQualityBaseline,
+        hasLefthookConfig: hasLefthook,
+        hasDependabotConfig: hasDependabot,
         latestSnapshot: null,
         blastRadius: null,
         criticalFilesThreshold: currentConfig.blastRadius.criticalFiles,
@@ -218,11 +248,14 @@ export function activate(context: vscode.ExtensionContext): void {
       hasRemoteOrigin: remoteExists,
       hasLaunchConfig: launchExists,
       hasGithubWorkflow: workflowExists,
-      hasDetectableCiScripts: ciScripts.length > 0,
+      hasDetectableCiScripts: detectableCi,
       hasReleaseGuard,
       isEnvIgnored,
       hasAgentsMd: agentsExists,
       pendingAgentsRuleCount,
+      hasWorkspaceQuality: hasQualityBaseline,
+      hasLefthookConfig: hasLefthook,
+      hasDependabotConfig: hasDependabot,
       latestSnapshot: snapshots[0] ?? null,
       blastRadius,
       criticalFilesThreshold: currentConfig.blastRadius.criticalFiles,
@@ -790,6 +823,7 @@ export function activate(context: vscode.ExtensionContext): void {
         }
 
         let repoUrl = '';
+        let securityTransport: GithubApiTransport | null = null;
         if (strategy === 'gh-cli') {
           const visibilityFlag = visibilityPick.isPrivate ? '--private' : '--public';
           const { stdout } = await execFileAsync(
@@ -799,6 +833,7 @@ export function activate(context: vscode.ExtensionContext): void {
           );
           const urlMatch = /https:\/\/github\.com\/[^\s]+/.exec(stdout);
           repoUrl = urlMatch ? urlMatch[0] : `https://github.com/${slug}`;
+          securityTransport = createGhCliTransport(workspaceRoot);
         } else if (ideSession) {
           const response = await fetch('https://api.github.com/user/repos', {
             method: 'POST',
@@ -828,6 +863,23 @@ export function activate(context: vscode.ExtensionContext): void {
             throw new Error(pushRes.stderr || pushRes.errorMessage || 'git push failed');
           }
           repoUrl = payload.html_url ?? payload.clone_url;
+          securityTransport = createFetchGithubTransport(ideSession.accessToken);
+        }
+
+        // Automatically configure native GitHub security + Dependabot after repo creation
+        if (securityTransport) {
+          const detectedStacks = await detectWorkspaceStacks(workspaceRoot);
+          await writeDependabotConfig(workspaceRoot, detectedStacks.all, false);
+          const remoteUrl = (await gitClient.getRemoteOriginUrl()) ?? repoUrl;
+          const target: GithubRepoTarget | null = parseGithubOwnerRepo(remoteUrl);
+          if (target) {
+            const secReport = await configureGithubRepoSecurity(target, securityTransport);
+            for (const item of secReport.results) {
+              outputChannel?.appendLine(
+                `GitHub Security [${target.owner}/${target.repo}] ${item.feature}: ${item.status} (${item.detail})`,
+              );
+            }
+          }
         }
 
         refreshCockpitViews();
@@ -951,6 +1003,174 @@ export function activate(context: vscode.ExtensionContext): void {
       refreshCockpitViews();
       void vscode.window.showInformationMessage(t('agents.tracker.resetDone'));
     }),
+    vscode.commands.registerCommand('vibeguard.initWorkspaceQuality', async () => {
+      try {
+        const detected = await detectWorkspaceStacks(workspaceRoot);
+        const result = await applyWorkspaceQualityBaseline(workspaceRoot, detected.all);
+        for (const warning of result.warnings) {
+          outputChannel?.appendLine(`VibeGuard quality notice: ${warning}`);
+        }
+        refreshCockpitViews();
+        scheduleBlastRefresh();
+
+        if (result.touchedFiles.length === 0 && result.warnings.length === 0) {
+          void vscode.window.showInformationMessage(t('quality.alreadyConfigured'));
+          return;
+        }
+
+        const stackNames = detected.all.map((s) => s.displayName).join(', ');
+        if (result.warnings.length > 0) {
+          void vscode.window.showWarningMessage(
+            t('quality.withWarnings', { warnings: result.warnings.join(' · ') }),
+          );
+        } else {
+          void vscode.window.showInformationMessage(
+            t('quality.created', {
+              stacks: stackNames,
+              files: result.touchedFiles.join(', '),
+            }),
+          );
+        }
+      } catch (error: unknown) {
+        void vscode.window.showErrorMessage(t('quality.failed', { error: String(error) }));
+      }
+    }),
+    vscode.commands.registerCommand('vibeguard.initLefthook', async () => {
+      try {
+        const isRepo = await gitClient.isRepository();
+        if (!isRepo) {
+          void vscode.window.showWarningMessage(t('hooks.needGit'));
+          return;
+        }
+
+        const [detected, tools] = await Promise.all([
+          detectWorkspaceStacks(workspaceRoot),
+          detectExternalTools(),
+        ]);
+
+        let writeResult = await writeLefthookConfig(workspaceRoot, detected.all, false);
+        if (writeResult.alreadyExists) {
+          const confirmBtn = t('hooks.overwriteButton');
+          const choice = await vscode.window.showWarningMessage(
+            t('hooks.overwriteConfirm'),
+            { modal: true },
+            confirmBtn,
+          );
+          if (choice !== confirmBtn) {
+            return;
+          }
+          writeResult = await writeLefthookConfig(workspaceRoot, detected.all, true);
+        }
+
+        if (!writeResult.written) {
+          return;
+        }
+
+        if (tools.lefthook) {
+          const installRes = await installLefthookHooks(workspaceRoot);
+          if (!installRes.installed) {
+            outputChannel?.appendLine(`Lefthook install warning: ${installRes.errorMessage ?? ''}`);
+          }
+        }
+
+        refreshCockpitViews();
+        const missing: string[] = [];
+        const installCmds: string[] = [];
+        if (!tools.lefthook) {
+          missing.push('lefthook');
+          installCmds.push(tools.installCommands.lefthook);
+        }
+        if (!tools.gitleaks) {
+          missing.push('gitleaks');
+          installCmds.push(tools.installCommands.gitleaks);
+        }
+
+        if (missing.length > 0) {
+          const copyBtn = t('hooks.copyInstallCmd');
+          const picked = await vscode.window.showWarningMessage(
+            t('hooks.missingTools', { tools: missing.join(', ') }),
+            copyBtn,
+          );
+          if (picked === copyBtn) {
+            await vscode.env.clipboard.writeText(installCmds.join(' && '));
+            void vscode.window.showInformationMessage(t('hooks.installCmdCopied'));
+          }
+        } else {
+          void vscode.window.showInformationMessage(
+            t('hooks.installed', {
+              stacks: detected.all.map((s) => s.displayName).join(', '),
+            }),
+          );
+        }
+      } catch (error: unknown) {
+        void vscode.window.showErrorMessage(t('hooks.failed', { error: String(error) }));
+      }
+    }),
+    vscode.commands.registerCommand('vibeguard.configureGithubSecurity', async () => {
+      try {
+        const isRepo = await gitClient.isRepository();
+        const remoteUrl = isRepo ? await gitClient.getRemoteOriginUrl() : null;
+        const target = remoteUrl ? parseGithubOwnerRepo(remoteUrl) : null;
+        if (!isRepo || !target) {
+          void vscode.window.showWarningMessage(t('github.security.needGitRemote'));
+          return;
+        }
+
+        const detected = await detectWorkspaceStacks(workspaceRoot);
+        await writeDependabotConfig(workspaceRoot, detected.all, false);
+
+        let ghAuthenticated = false;
+        try {
+          await execFileAsync('gh', ['auth', 'status'], { cwd: workspaceRoot, timeout: 10_000 });
+          ghAuthenticated = true;
+        } catch {
+          ghAuthenticated = false;
+        }
+
+        let transport: GithubApiTransport | null = null;
+        if (ghAuthenticated) {
+          transport = createGhCliTransport(workspaceRoot);
+        } else {
+          try {
+            const session = await vscode.authentication.getSession('github', ['repo'], {
+              createIfNone: true,
+            });
+            if (session) {
+              transport = createFetchGithubTransport(session.accessToken);
+            }
+          } catch {
+            transport = null;
+          }
+        }
+
+        if (!transport) {
+          void vscode.window.showErrorMessage(t('github.security.noAuth'));
+          return;
+        }
+
+        const report = await configureGithubRepoSecurity(target, transport);
+        for (const item of report.results) {
+          outputChannel?.appendLine(
+            `GitHub Security [${target.owner}/${target.repo}] ${item.feature}: ${item.status} (${item.detail})`,
+          );
+        }
+
+        refreshCockpitViews();
+        const enabledCount = report.results.filter(
+          (r) => r.status === 'enabled' || r.status === 'already-enabled',
+        ).length;
+        const skippedCount = report.results.filter((r) => r.status === 'skipped-plan-limit').length;
+        const summaryMsg = t('github.security.summary', {
+          repo: `${target.owner}/${target.repo}`,
+          enabled: enabledCount,
+          skipped: skippedCount,
+        });
+        const note = skippedCount > 0 ? t('github.security.privateFreeNote') : '';
+        void vscode.window.showInformationMessage(`${summaryMsg}${note}`);
+      } catch (error: unknown) {
+        void vscode.window.showErrorMessage(t('github.security.failed', { error: String(error) }));
+      }
+    }),
     vscode.commands.registerCommand('vibeguard.initReleaseGuard', async () => {
       try {
         const isRepo = await gitClient.isRepository();
@@ -963,6 +1183,10 @@ export function activate(context: vscode.ExtensionContext): void {
         const candidateFiles = [
           'package.json',
           'pyproject.toml',
+          'go.mod',
+          'Cargo.toml',
+          'composer.json',
+          'pubspec.yaml',
           '.github/workflows/release-please.yml',
           'release-please-config.json',
           'CHANGELOG.md',
@@ -992,15 +1216,18 @@ export function activate(context: vscode.ExtensionContext): void {
           }
         }
 
-        const [packageJsonContent, pyprojectContent] = await Promise.all([
+        const [packageJsonContent, pyprojectContent, cargoToml, pubspecYaml] = await Promise.all([
           readFile(path.join(workspaceRoot, 'package.json'), 'utf8').catch(() => null),
           readFile(path.join(workspaceRoot, 'pyproject.toml'), 'utf8').catch(() => null),
+          readFile(path.join(workspaceRoot, 'Cargo.toml'), 'utf8').catch(() => null),
+          readFile(path.join(workspaceRoot, 'pubspec.yaml'), 'utf8').catch(() => null),
         ]);
 
         const profile = detectReleaseProjectProfile(
           existingPaths,
           packageJsonContent,
           pyprojectContent,
+          { cargoToml, pubspecYaml },
         );
         const generated = generateReleaseGuardFiles(profile, 'main', {
           hasExistingChangelog: status.hasChangelog,

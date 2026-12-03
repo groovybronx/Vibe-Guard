@@ -68,12 +68,12 @@ src/
 
 ### Jalon 2 — Socle Polyglotte, Lefthook/Gitleaks & Configurateur GitHub Natif
 
-- [ ] Créer le registre extensible `StackProfile` (Node/TS, Python, Go, Rust, PHP, Dart/Flutter, .NET, Java/Kotlin, Generic).
-- [ ] Générer `.gitignore` multi-stack via l'API officielle GitHub `GET /gitignore/templates/{name}` (+ garantie `.env*`).
-- [ ] Ajouter le setup 1 clic `.editorconfig`, `.vscode/settings.json` (`formatOnSave`), `.vscode/extensions.json` et linters/formatters natifs.
-- [ ] Ajouter le générateur **Lefthook** (`lefthook.yml`) intégrant **Gitleaks** (`pre-commit`), lint/format sur fichiers stagés et validation `commit-msg` Conventional Commits — avec détection des binaires et installation guidée sans jamais casser `git commit`.
-- [ ] Transformer la création/configuration GitHub pour activer automatiquement via REST API : **Secret Scanning + Push Protection**, **Dependabot Alerts & Security Updates** (+ `.github/dependabot.yml`), **CodeQL Default Setup** et **Repository Rulesets** (avec gestion transparente des limites GitHub Free sur dépôts privés).
-- [ ] Rendre le générateur de workflow CI (`githubWorkflow.ts`) et `releaseGuard.ts` polyglottes via `StackProfile`.
+- [x] Créer le registre extensible `StackProfile` (Node/TS, Python, Go, Rust, PHP, Dart/Flutter, .NET, Java/Kotlin, Generic).
+- [x] Générer `.gitignore` multi-stack via l'API officielle GitHub `GET /gitignore/templates/{name}` (+ garantie `.env*`).
+- [x] Ajouter le setup 1 clic `.editorconfig`, `.vscode/settings.json` (`formatOnSave`), `.vscode/extensions.json` et linters/formatters natifs.
+- [x] Ajouter le générateur **Lefthook** (`lefthook.yml`) intégrant **Gitleaks** (`pre-commit`), lint/format sur fichiers stagés et validation `commit-msg` Conventional Commits — avec détection des binaires et installation guidée sans jamais casser `git commit`.
+- [x] Transformer la création/configuration GitHub pour activer automatiquement via REST API : **Secret Scanning + Push Protection**, **Dependabot Alerts & Security Updates** (+ `.github/dependabot.yml`), **CodeQL Default Setup** et **Repository Rulesets** (avec gestion transparente des limites GitHub Free sur dépôts privés).
+- [x] Rendre le générateur de workflow CI (`githubWorkflow.ts`) et `releaseGuard.ts` polyglottes via `StackProfile`.
 
 ### Jalon 3 — Plugin Antigravity Natif (Cadrage, Plan-first & Boussole Docs)
 

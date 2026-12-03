@@ -1,4 +1,4 @@
-export type ReleaseType = 'node' | 'python' | 'simple';
+export type ReleaseType = 'node' | 'python' | 'go' | 'rust' | 'php' | 'dart' | 'simple';
 
 export interface ReleaseProjectProfile {
   releaseType: ReleaseType;
@@ -37,11 +37,22 @@ function extractNodeVersion(packageJsonContent: string | null | undefined): stri
   return '0.1.0';
 }
 
-function extractPyprojectVersion(pyprojectContent: string | null | undefined): string {
-  if (!pyprojectContent) {
+function extractTomlVersion(content: string | null | undefined): string {
+  if (!content) {
     return '0.1.0';
   }
-  const match = pyprojectContent.match(/^\s*version\s*=\s*["']([^"']+)["']/m);
+  const match = content.match(/^\s*version\s*=\s*["']([^"']+)["']/m);
+  if (match?.[1] && match[1].trim().length > 0) {
+    return match[1].trim();
+  }
+  return '0.1.0';
+}
+
+function extractYamlVersion(content: string | null | undefined): string {
+  if (!content) {
+    return '0.1.0';
+  }
+  const match = content.match(/^\s*version\s*:\s*["']?([^"'\s]+)["']?/m);
   if (match?.[1] && match[1].trim().length > 0) {
     return match[1].trim();
   }
@@ -49,12 +60,17 @@ function extractPyprojectVersion(pyprojectContent: string | null | undefined): s
 }
 
 /**
- * Infers the release-please profile (`node`, `python`, or `simple`) and current version.
+ * Infers the release-please profile (`node`, `python`, `go`, `rust`, `php`, `dart`, or `simple`)
+ * and current version.
  */
 export function detectReleaseProjectProfile(
   files: readonly string[],
   packageJsonContent?: string | null,
   pyprojectContent?: string | null,
+  extraManifests?: {
+    cargoToml?: string | null;
+    pubspecYaml?: string | null;
+  },
 ): ReleaseProjectProfile {
   const normalized = new Set(files.map(normalizePath));
 
@@ -68,7 +84,35 @@ export function detectReleaseProjectProfile(
   if (normalized.has('pyproject.toml') || Boolean(pyprojectContent)) {
     return {
       releaseType: 'python',
-      version: extractPyprojectVersion(pyprojectContent),
+      version: extractTomlVersion(pyprojectContent),
+    };
+  }
+
+  if (normalized.has('go.mod')) {
+    return {
+      releaseType: 'go',
+      version: '0.1.0',
+    };
+  }
+
+  if (normalized.has('Cargo.toml') || Boolean(extraManifests?.cargoToml)) {
+    return {
+      releaseType: 'rust',
+      version: extractTomlVersion(extraManifests?.cargoToml),
+    };
+  }
+
+  if (normalized.has('composer.json')) {
+    return {
+      releaseType: 'php',
+      version: '0.1.0',
+    };
+  }
+
+  if (normalized.has('pubspec.yaml') || Boolean(extraManifests?.pubspecYaml)) {
+    return {
+      releaseType: 'dart',
+      version: extractYamlVersion(extraManifests?.pubspecYaml),
     };
   }
 

@@ -5,8 +5,11 @@ export type DashboardLocale = 'en' | 'fr';
 export type SetupGuardActionId =
   | 'initGit'
   | 'protectEnv'
+  | 'initWorkspaceQuality'
+  | 'initLefthook'
   | 'initDebugConfig'
   | 'initGithubRepo'
+  | 'configureGithubSecurity'
   | 'initGithubWorkflow'
   | 'initReleaseGuard'
   | 'syncAgentsMd';
@@ -54,6 +57,9 @@ export interface DashboardModelInput {
   isEnvIgnored: boolean;
   hasAgentsMd: boolean;
   pendingAgentsRuleCount: number;
+  hasWorkspaceQuality?: boolean;
+  hasLefthookConfig?: boolean;
+  hasDependabotConfig?: boolean;
   latestSnapshot: SnapshotMeta | null;
   blastRadius: BlastRadiusReport | null;
   criticalFilesThreshold?: number;
@@ -151,6 +157,31 @@ function computeSetupActions(input: DashboardModelInput): SetupGuardAction[] {
     });
   }
 
+  if (input.hasWorkspaceQuality === false) {
+    actions.push({
+      id: 'initWorkspaceQuality',
+      command: 'vibeguard.initWorkspaceQuality',
+      label: locale === 'fr' ? 'Socle Qualité & Stack' : 'Workspace Quality & Stack',
+      description:
+        locale === 'fr'
+          ? '.editorconfig + .gitignore + formatOnSave'
+          : '.editorconfig + .gitignore + formatOnSave',
+    });
+  }
+
+  if (input.isGitRepo && input.hasLefthookConfig === false) {
+    actions.push({
+      id: 'initLefthook',
+      command: 'vibeguard.initLefthook',
+      label:
+        locale === 'fr' ? 'Hooks Git (Lefthook + Gitleaks)' : 'Git Hooks (Lefthook + Gitleaks)',
+      description:
+        locale === 'fr'
+          ? 'Scan secrets + lint + Conventional Commits'
+          : 'Secret scan + lint + Conventional Commits',
+    });
+  }
+
   if (!input.hasLaunchConfig) {
     actions.push({
       id: 'initDebugConfig',
@@ -166,7 +197,19 @@ function computeSetupActions(input: DashboardModelInput): SetupGuardAction[] {
       command: 'vibeguard.initGithubRepo',
       label: locale === 'fr' ? 'Connecter / Créer repo GitHub' : 'Connect / Create GitHub repo',
       description:
-        locale === 'fr' ? 'Privé / Public + garde-fou' : 'Private / Public + secret guard',
+        locale === 'fr' ? 'Public / Privé + sécurité native' : 'Public / Private + native security',
+    });
+  }
+
+  if (input.isGitRepo && input.hasRemoteOrigin && input.hasDependabotConfig === false) {
+    actions.push({
+      id: 'configureGithubSecurity',
+      command: 'vibeguard.configureGithubSecurity',
+      label: locale === 'fr' ? 'Sécuriser GitHub' : 'Secure GitHub Repo',
+      description:
+        locale === 'fr'
+          ? 'Push Protection · Dependabot · CodeQL · Ruleset'
+          : 'Push Protection · Dependabot · CodeQL · Ruleset',
     });
   }
 

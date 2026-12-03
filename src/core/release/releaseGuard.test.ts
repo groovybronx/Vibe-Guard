@@ -20,8 +20,38 @@ describe('releaseGuard', () => {
     );
     expect(pythonProfile).toEqual({ releaseType: 'python', version: '0.5.0' });
 
-    const simpleProfile = detectReleaseProjectProfile(['README.md', 'main.go']);
+    const simpleProfile = detectReleaseProjectProfile(['README.md']);
     expect(simpleProfile).toEqual({ releaseType: 'simple', version: '0.1.0' });
+  });
+
+  it('detects go, rust, php, and dart profiles with version extraction', () => {
+    expect(detectReleaseProjectProfile(['go.mod', 'main.go'])).toEqual({
+      releaseType: 'go',
+      version: '0.1.0',
+    });
+
+    expect(
+      detectReleaseProjectProfile(['Cargo.toml'], null, null, {
+        cargoToml: '[package]\nname = "cli"\nversion = "1.2.3"\n',
+      }),
+    ).toEqual({
+      releaseType: 'rust',
+      version: '1.2.3',
+    });
+
+    expect(detectReleaseProjectProfile(['composer.json'])).toEqual({
+      releaseType: 'php',
+      version: '0.1.0',
+    });
+
+    expect(
+      detectReleaseProjectProfile(['pubspec.yaml'], null, null, {
+        pubspecYaml: 'name: my_app\nversion: 2.0.1+1\n',
+      }),
+    ).toEqual({
+      releaseType: 'dart',
+      version: '2.0.1+1',
+    });
   });
 
   it('inspects existing release-please workflow/config and CHANGELOG.md', () => {

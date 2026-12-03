@@ -129,4 +129,32 @@ describe('dashboardModel', () => {
     );
     expect(noRemote.setupActions.some((a) => a.id === 'initReleaseGuard')).toBe(false);
   });
+
+  it('shows Jalon 2 setup actions (quality, lefthook, github security) only when missing', () => {
+    const missing = buildDashboardState(
+      createBaseInput({
+        isGitRepo: true,
+        hasRemoteOrigin: true,
+        hasWorkspaceQuality: false,
+        hasLefthookConfig: false,
+        hasDependabotConfig: false,
+      }),
+    );
+    expect(missing.setupActions.map((a) => a.id)).toEqual([
+      'initWorkspaceQuality',
+      'initLefthook',
+      'configureGithubSecurity',
+    ]);
+
+    const configured = buildDashboardState(
+      createBaseInput({
+        isGitRepo: true,
+        hasRemoteOrigin: true,
+        hasWorkspaceQuality: true,
+        hasLefthookConfig: true,
+        hasDependabotConfig: true,
+      }),
+    );
+    expect(configured.setupActions).toEqual([]);
+  });
 });

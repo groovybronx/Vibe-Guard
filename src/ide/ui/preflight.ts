@@ -72,6 +72,8 @@ export interface AutoPreflightInput {
   gitignoreContent: string | null;
   criticalSecretsCount: number;
   hasReleaseGuard?: boolean;
+  hasLefthookConfig?: boolean;
+  hasDependabotConfig?: boolean;
 }
 
 /**
@@ -113,6 +115,28 @@ export function evaluateAutoPreflightChecks(input: AutoPreflightInput): AutoPref
       detail: input.hasReleaseGuard
         ? t('preflight.auto.release.pass')
         : t('preflight.auto.release.fail'),
+    });
+  }
+
+  if (input.hasLefthookConfig !== undefined) {
+    items.push({
+      id: 'lefthook-hooks',
+      label: t('preflight.auto.lefthook.label'),
+      passed: input.hasLefthookConfig,
+      detail: input.hasLefthookConfig
+        ? t('preflight.auto.lefthook.pass')
+        : t('preflight.auto.lefthook.fail'),
+    });
+  }
+
+  if (input.hasDependabotConfig !== undefined) {
+    items.push({
+      id: 'dependabot-config',
+      label: t('preflight.auto.dependabot.label'),
+      passed: input.hasDependabotConfig,
+      detail: input.hasDependabotConfig
+        ? t('preflight.auto.dependabot.pass')
+        : t('preflight.auto.dependabot.fail'),
     });
   }
 

@@ -59,6 +59,21 @@
         "icon": "$(shield)"
       },
       {
+        "command": "vibeguard.initWorkspaceQuality",
+        "title": "%command.initWorkspaceQuality.title%",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "vibeguard.initLefthook",
+        "title": "%command.initLefthook.title%",
+        "icon": "$(git-commit)"
+      },
+      {
+        "command": "vibeguard.configureGithubSecurity",
+        "title": "%command.configureGithubSecurity.title%",
+        "icon": "$(lock)"
+      },
+      {
         "command": "vibeguard.initDebugConfig",
         "title": "%command.initDebugConfig.title%",
         "icon": "$(debug-alt)"
