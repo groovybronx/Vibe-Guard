@@ -27,6 +27,7 @@ import {
   writeGithubCiWorkflow,
 } from './setup/githubWorkflow';
 import type { SnapshotMeta, VibeGuardConfig } from './types';
+import { ArchitectureWebviewController } from './ui/architectureWebview';
 import { VibeGuardCodeActionProvider } from './ui/codeActions';
 import { type CockpitNode, CockpitProvider, PREFLIGHT_STATE_KEY } from './ui/cockpitProvider';
 import { DiagnosticsController } from './ui/diagnostics';
@@ -95,6 +96,16 @@ export function activate(context: vscode.ExtensionContext): void {
   const gitClient = new GitClient(workspaceRoot);
   const snapshotManager = new SnapshotManager(gitClient);
   const terminalMonitor = new TerminalMonitor();
+  const architectureWebview = new ArchitectureWebviewController(workspaceRoot, {
+    getModifiedFiles: async () =>
+      (await gitClient.isRepository()) ? gitClient.getDirtyFiles() : [],
+    getRadarFiles: () =>
+      new Set(
+        diagnosticsController
+          .getAllEntries()
+          .map((entry) => toWorkspaceRelativePath(entry.uri, workspaceRoot)),
+      ),
+  });
   const notifiedSensitiveFiles = new Set<string>();
   let blastDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   let radarDebounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -145,6 +156,12 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   context.subscriptions.push(
     terminalMonitor,
+    architectureWebview,
+    vscode.window.registerWebviewViewProvider(
+      'vibeguard.architecturePanelView',
+      architectureWebview,
+      { webviewOptions: { retainContextWhenHidden: true } },
+    ),
     terminalMonitor.onDidChangeFailure(() => {
       cockpitProvider.refresh();
     }),
@@ -757,6 +774,31 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vibeguard.openArchitectureMap', async () => {
+      try {
+        const activeEditor = vscode.window.activeTextEditor;
+        const activeRelPath =
+          activeEditor && activeEditor.document.uri.scheme === 'file'
+            ? toWorkspaceRelativePath(activeEditor.document.uri, workspaceRoot)
+            : undefined;
+        await architectureWebview.openOrRefresh(activeRelPath);
+      } catch (error: unknown) {
+        outputChannel?.appendLine(`VibeGuard architecture map error: ${String(error)}`);
+      }
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      if (!editor || editor.document.uri.scheme !== 'file') {
+        return;
+      }
+      const relPath = toWorkspaceRelativePath(editor.document.uri, workspaceRoot);
+      architectureWebview.notifyActiveFileChanged(relPath);
+    }),
+  );
+
   // Blast Radius file watcher
   const watcher = vscode.workspace.createFileSystemWatcher('**/*');
   const onFileEvent = (uri: vscode.Uri): void => {
@@ -790,6 +832,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
       statusBar.refreshLabels();
       cockpitProvider.refresh();
+      void architectureWebview.refresh();
       scheduleBlastRefresh();
 
       for (const document of vscode.workspace.textDocuments) {

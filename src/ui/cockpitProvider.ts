@@ -262,6 +262,16 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, vs
       });
     }
 
+    setupNodes.push({
+      kind: 'action',
+      id: 'open-architecture-map',
+      label: t('cockpit.action.openArchitectureMap'),
+      description: t('cockpit.action.openArchitectureMap.desc'),
+      tooltip: t('cockpit.action.openArchitectureMap.tooltip'),
+      icon: 'type-hierarchy',
+      command: 'vibeguard.openArchitectureMap',
+    });
+
     if (!state.isGitRepo) {
       return setupNodes;
     }

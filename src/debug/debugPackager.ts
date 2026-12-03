@@ -24,8 +24,10 @@ export interface DebugContextInput {
 
 // Matches ANSI CSI, OSC, and simple 2-byte ESC sequences.
 const ANSI_ESCAPE_REGEX =
-   
   /[\u001b\u009b](?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
+
+const BRAILLE_SPINNER_REGEX = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g;
+const ZSH_PROMPT_MARKER_REGEX = /(?:^|\n)[ \t]*%[ \t]*$|[ \t]+%[ \t]*$/;
 
 interface SecretPattern {
   regex: RegExp;
@@ -80,10 +82,16 @@ const SECRET_PATTERNS: readonly SecretPattern[] = [
 ];
 
 /**
- * Removes ANSI escape sequences and normalizes carriage returns from terminal output.
+ * Removes ANSI escape sequences, Braille spinner characters, isolated trailing zsh `%` markers,
+ * and normalizes carriage returns from terminal output.
  */
 export function stripAnsi(text: string): string {
-  return text.replace(ANSI_ESCAPE_REGEX, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  return text
+    .replace(ANSI_ESCAPE_REGEX, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(BRAILLE_SPINNER_REGEX, '')
+    .replace(ZSH_PROMPT_MARKER_REGEX, '');
 }
 
 /**
@@ -146,7 +154,7 @@ export function buildDebugPrompt(input: DebugContextInput): string {
     maxErrorLines,
     'tail',
   );
-  const sections: string[] = [t('debugPrompt.header')];
+  const sections: string[] = [`# ${t('debugPrompt.header')}`];
 
   if (input.command && input.command.trim().length > 0) {
     const cleanCommand = redactSecrets(stripAnsi(input.command.trim()));
