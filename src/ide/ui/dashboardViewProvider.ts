@@ -1,15 +1,17 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { t } from '../../core/i18n';
-import type { DashboardViewState } from './dashboardModel';
+import { type DashboardViewState, mapSetupActionTargetToCommand } from './dashboardModel';
 
 const ALLOWED_COMMANDS = new Set<string>([
   'vibeguard.createSnapshot',
   'vibeguard.rollbackSnapshot',
+  'vibeguard.scanWorkspace',
   'vibeguard.initGit',
   'vibeguard.protectEnv',
   'vibeguard.initWorkspaceQuality',
   'vibeguard.initLefthook',
+  'vibeguard.installCliTool',
   'vibeguard.initDebugConfig',
   'vibeguard.initGithubRepo',
   'vibeguard.configureGithubSecurity',
@@ -67,7 +69,10 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
           return;
         }
         if (ALLOWED_COMMANDS.has(raw.command)) {
-          if (raw.command === 'vibeguard.openDoc' && typeof raw.arg === 'string') {
+          if (
+            (raw.command === 'vibeguard.openDoc' || raw.command === 'vibeguard.installCliTool') &&
+            typeof raw.arg === 'string'
+          ) {
             void vscode.commands.executeCommand(raw.command, raw.arg);
           } else {
             void vscode.commands.executeCommand(raw.command);
@@ -146,27 +151,76 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
       )
       .join('');
 
-    const setupHtml =
-      state.setupActions.length > 0
-        ? `<section class="card setup-card">
-            <div class="section-title">${escapeHtml(t('dashboard.section.setup'))}</div>
-            <div class="setup-list">
-              ${state.setupActions
-                .map(
-                  (
-                    action,
-                  ) => `<button type="button" class="setup-btn" data-command="${escapeHtml(action.command)}" title="${escapeHtml(action.description)}">
-                    <span class="setup-main">
-                      <span class="setup-label">${escapeHtml(action.label)}</span>
-                      <span class="setup-desc">${escapeHtml(action.description)}</span>
-                    </span>
-                    ${action.badge ? `<span class="badge-count">${escapeHtml(action.badge)}</span>` : '<span class="setup-arrow">→</span>'}
-                  </button>`,
-                )
-                .join('')}
-            </div>
-          </section>`
-        : '';
+    const cardsToShow = state.setupCards.filter(
+      (card) => card.status !== 'ok' || card.items.some((item) => item.status !== 'ok'),
+    );
+    const allOkCount = state.setupCards.filter((c) => c.status === 'ok').length;
+    const setupSummaryLabel = `${allOkCount}/${state.setupCards.length}`;
+
+    const setupHtml = `<section class="card setup-card">
+      <div class="row-between">
+        <span class="section-title">${escapeHtml(t('dashboard.section.setup'))}</span>
+        <span class="status-pill ${cardsToShow.length === 0 ? 'level-ok' : 'level-warning'}">${escapeHtml(setupSummaryLabel)}</span>
+      </div>
+      <div class="setup-list">
+        ${state.setupCards
+          .map((card) => {
+            const isOpen = card.status !== 'ok';
+            const cardPillClass =
+              card.status === 'ok'
+                ? 'level-ok'
+                : card.status === 'warning'
+                  ? 'level-warning'
+                  : 'level-inactive';
+            const itemsHtml = card.items
+              .map((item) => {
+                const dotClass = `dot-${item.status}`;
+                const targetCmd = item.actionId
+                  ? mapSetupActionTargetToCommand(item.actionId)
+                  : null;
+                const actionBtnHtml =
+                  targetCmd && item.actionLabel
+                    ? `<button type="button" class="setup-install-btn" data-command="${escapeHtml(targetCmd.command)}"${targetCmd.arg ? ` data-arg="${escapeHtml(targetCmd.arg)}"` : ''} title="${escapeHtml(item.detail)}">${escapeHtml(item.actionLabel)}</button>`
+                    : '';
+                return `<div class="setup-item">
+                  <span class="setup-dot ${dotClass}" aria-hidden="true"></span>
+                  <div class="setup-item-main">
+                    <span class="setup-item-label">${escapeHtml(item.label)}</span>
+                    <span class="setup-item-detail" title="${escapeHtml(item.detail)}">${escapeHtml(item.detail)}</span>
+                  </div>
+                  ${actionBtnHtml}
+                </div>`;
+              })
+              .join('');
+
+            const globalCmd = card.globalActionId
+              ? mapSetupActionTargetToCommand(card.globalActionId)
+              : null;
+            const globalBtnHtml =
+              globalCmd && card.globalActionLabel && card.items.length > 1
+                ? `<button type="button" class="btn btn-secondary setup-global-btn" data-command="${escapeHtml(globalCmd.command)}"${globalCmd.arg ? ` data-arg="${escapeHtml(globalCmd.arg)}"` : ''}>${escapeHtml(card.globalActionLabel)}</button>`
+                : '';
+
+            return `<details class="setup-accordion" ${isOpen ? 'open' : ''}>
+              <summary class="setup-acc-summary">
+                <span class="setup-acc-title">
+                  <span class="setup-chevron" aria-hidden="true">▸</span>
+                  <span>${escapeHtml(card.title)}</span>
+                </span>
+                <span class="setup-acc-meta">
+                  ${card.badge ? `<span class="badge-count">${escapeHtml(card.badge)}</span>` : ''}
+                  <span class="setup-count-pill ${cardPillClass}">${card.doneCount}/${card.totalCount}</span>
+                </span>
+              </summary>
+              <div class="setup-acc-body">
+                ${itemsHtml}
+                ${globalBtnHtml}
+              </div>
+            </details>`;
+          })
+          .join('')}
+      </div>
+    </section>`;
 
     return `<!DOCTYPE html>
 <html lang="${escapeHtml(state.locale)}">
@@ -377,46 +431,129 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
     .setup-list {
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 6px;
     }
-    .setup-btn {
-      appearance: none;
-      width: 100%;
+    .setup-accordion {
       border: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.22));
-      border-radius: 4px;
-      background: var(--vscode-button-secondaryBackground);
-      color: var(--vscode-button-secondaryForeground);
-      padding: 6px 8px;
-      font-family: inherit;
+      border-radius: 5px;
+      background: var(--vscode-editor-background);
+      overflow: hidden;
+    }
+    .setup-acc-summary {
+      list-style: none;
       cursor: pointer;
+      padding: 6px 8px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      text-align: left;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      user-select: none;
     }
-    .setup-btn:hover {
-      background: var(--vscode-button-secondaryHoverBackground);
+    .setup-acc-summary::-webkit-details-marker {
+      display: none;
     }
-    .setup-main {
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
+    .setup-acc-summary:hover {
+      background: var(--vscode-list-hoverBackground, rgba(127, 127, 127, 0.1));
+    }
+    .setup-acc-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       min-width: 0;
     }
-    .setup-label {
-      font-size: 12px;
+    .setup-chevron {
+      font-size: 10px;
+      transition: transform 120ms ease;
+      display: inline-block;
+    }
+    .setup-accordion[open] .setup-chevron {
+      transform: rotate(90deg);
+    }
+    .setup-acc-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .setup-count-pill {
+      font-size: 10px;
       font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.3));
+    }
+    .setup-count-pill.level-ok {
+      color: var(--vscode-testing-iconPassed, #34d399);
+      border-color: var(--vscode-testing-iconPassed, #34d399);
+    }
+    .setup-count-pill.level-warning {
+      color: var(--vscode-testing-iconFailed, #f87171);
+      border-color: var(--vscode-testing-iconFailed, #f87171);
+    }
+    .setup-acc-body {
+      border-top: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.16));
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .setup-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .setup-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .dot-ok { background: var(--vscode-testing-iconPassed, #34d399); }
+    .dot-missing { background: var(--vscode-editorWarning-foreground, #fbbf24); }
+    .dot-warning { background: var(--vscode-testing-iconFailed, #f87171); }
+    .setup-item-main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1;
+    }
+    .setup-item-label {
+      font-size: 11px;
+      font-weight: 500;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .setup-desc {
+    .setup-item-detail {
       font-size: 10px;
       color: var(--vscode-descriptionForeground);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .setup-install-btn {
+      appearance: none;
+      border: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.3));
+      border-radius: 4px;
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+      padding: 2px 7px;
+      font-family: inherit;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .setup-install-btn:hover {
+      background: var(--vscode-button-hoverBackground);
+    }
+    .setup-global-btn {
+      margin-top: 2px;
+      padding: 4px 8px;
+      font-size: 11px;
     }
     .badge-count {
       font-size: 10px;
@@ -425,11 +562,6 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
       border-radius: 999px;
       background: var(--vscode-badge-background);
       color: var(--vscode-badge-foreground);
-      flex-shrink: 0;
-    }
-    .setup-arrow {
-      font-size: 12px;
-      opacity: 0.8;
       flex-shrink: 0;
     }
     .prd-next {

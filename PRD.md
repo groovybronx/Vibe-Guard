@@ -103,9 +103,9 @@ src/
 
 ### Jalon 6 — Refonte Setup Guard (Accordéon) & suppression Pre-flight
 
-- [ ] Transformer **Setup Guard** (`src/ide/ui/dashboardModel.ts`, `src/ide/ui/dashboardViewProvider.ts`, `src/plugin/mcp/app/cockpitApp.ts`) en cartes accordéon avec détection granulaire de chaque sous-élément, puces de statut individuelles et bouton **Installer** ciblé sur les éléments manquants (tout en conservant l'action globale idempotente).
-- [ ] Supprimer la vue redondante `Pre-flight Checklist` (`src/ide/ui/preflight.ts`, `package.json`) en migrant ses checks automatiques dans Setup Guard et en retirant les 4 items manuels hérités de la v1.
-- [ ] Afficher le terminal VS Code intégré (`createTerminal` + `show()`) lorsque VibeGuard exécute des installations ou commandes CLI visibles pour l'utilisateur (ex. `lefthook`, `gitleaks`, `gh`).
+- [x] Transformer **Setup Guard** (`src/ide/ui/dashboardModel.ts`, `src/ide/ui/dashboardViewProvider.ts`, `src/plugin/mcp/app/cockpitApp.ts`) en cartes accordéon avec détection granulaire de chaque sous-élément, puces de statut individuelles et bouton **Installer** ciblé sur les éléments manquants (tout en conservant l'action globale idempotente).
+- [x] Supprimer la vue redondante `Pre-flight Checklist` (`src/ide/ui/preflight.ts`, `package.json`) en migrant ses checks automatiques dans Setup Guard et en retirant les 4 items manuels hérités de la v1.
+- [x] Afficher le terminal VS Code intégré (`createTerminal` + `show()`) lorsque VibeGuard exécute des installations ou commandes CLI visibles pour l'utilisateur (ex. `lefthook`, `gitleaks`, `gh`).
 
 ### Jalon 7 — Standards documentaires, `AGENTS.md` & Skill Git/Release Flow
 

@@ -10,6 +10,7 @@ import {
   generateReleaseGuardFiles,
   inspectReleaseSetup,
 } from '../release/releaseGuard';
+import { protectEnvInGitignore } from '../setup/envGuard';
 import { hasDetectableCi, hasGithubWorkflow, writeGithubCiWorkflow } from '../setup/githubWorkflow';
 import {
   detectExternalTools,
@@ -17,6 +18,11 @@ import {
   installLefthookHooks,
   writeLefthookConfig,
 } from '../setup/hooksGuard';
+import {
+  buildSetupGuardCards,
+  inspectSetupGuardFiles,
+  type SetupGuardCard,
+} from '../setup/setupGuard';
 import { applyWorkspaceQualityBaseline } from '../setup/workspaceQuality';
 import { detectWorkspaceStacks } from '../stacks/stackRegistry';
 import type { BlastRadiusReport, SnapshotMeta, VibeGuardConfig } from '../types';
@@ -43,12 +49,14 @@ export interface CockpitSnapshot {
   snapshots: SnapshotMeta[];
   externalTools: ExternalToolsStatus;
   setupActions: CockpitSetupAction[];
+  setupCards: SetupGuardCard[];
 }
 
 export type CockpitActionName =
   | 'createSnapshot'
   | 'rollbackLatest'
   | 'initGit'
+  | 'protectEnv'
   | 'applyQuality'
   | 'setupLefthook'
   | 'setupCi'
@@ -111,6 +119,7 @@ export async function getCockpitSnapshot(workspaceRoot: string): Promise<Cockpit
     releaseWorkflow,
     releaseConfig,
     externalTools,
+    setupFiles,
   ] = await Promise.all([
     inspectWorkspaceDocHealth(workspaceRoot),
     git.isRepository(),
@@ -120,6 +129,7 @@ export async function getCockpitSnapshot(workspaceRoot: string): Promise<Cockpit
     fileExists(path.join(workspaceRoot, '.github', 'workflows', 'release-please.yml')),
     fileExists(path.join(workspaceRoot, 'release-please-config.json')),
     detectExternalTools(),
+    inspectSetupGuardFiles(workspaceRoot),
   ]);
 
   const hasReleaseGuard = releaseWorkflow || releaseConfig;
@@ -176,6 +186,32 @@ export async function getCockpitSnapshot(workspaceRoot: string): Promise<Cockpit
     });
   }
 
+  const setupCards = buildSetupGuardCards({
+    locale: 'en',
+    isGitRepo,
+    isEnvIgnored: setupFiles.isEnvIgnored,
+    criticalSecretsCount: 0,
+    hasEditorConfig: setupFiles.hasEditorConfig,
+    hasGitignore: setupFiles.hasGitignore,
+    hasVscodeSettings: setupFiles.hasVscodeSettings,
+    hasVscodeExtensions: setupFiles.hasVscodeExtensions,
+    hasLefthookConfig: docHealth.hasLefthook,
+    hasLefthookBinary: externalTools.lefthook,
+    hasGitleaksBinary: externalTools.gitleaks,
+    lefthookInstallCommand: externalTools.installCommands.lefthook,
+    gitleaksInstallCommand: externalTools.installCommands.gitleaks,
+    hasLaunchConfig: setupFiles.hasLaunchConfig,
+    hasGithubWorkflow: hasWorkflow,
+    hasDetectableCiScripts: detectableCi,
+    hasReleaseGuard,
+    hasRemoteOrigin,
+    hasDependabotConfig: hasDependabot,
+    hasGhBinary: externalTools.gh,
+    ghInstallCommand: externalTools.installCommands.gh,
+    hasAgentsMd: docHealth.docs['AGENTS.md'].status !== 'missing',
+    pendingAgentsRuleCount: 0,
+  });
+
   return {
     workspaceRoot,
     projectName: path.basename(workspaceRoot) || 'project',
@@ -189,6 +225,7 @@ export async function getCockpitSnapshot(workspaceRoot: string): Promise<Cockpit
     snapshots,
     externalTools,
     setupActions,
+    setupCards,
   };
 }
 
@@ -247,6 +284,17 @@ export async function runCockpitAction(
       message: res.success
         ? 'Git repository initialized on main.'
         : (res.errorMessage ?? 'Git initialization failed.'),
+      snapshot: await getCockpitSnapshot(workspaceRoot),
+    };
+  }
+
+  if (action === 'protectEnv') {
+    const res = await protectEnvInGitignore(workspaceRoot);
+    return {
+      ok: true,
+      message: res.changed
+        ? `Protected .env in .gitignore (${res.addedEntries.join(', ')}).`
+        : '.env is already protected in .gitignore.',
       snapshot: await getCockpitSnapshot(workspaceRoot),
     };
   }

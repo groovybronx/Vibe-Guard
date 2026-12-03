@@ -1,4 +1,9 @@
 import type { DocStatus, WorkspaceDocHealth } from '../../core/docs/docHealth';
+import {
+  buildSetupGuardCards,
+  type SetupGuardActionTarget,
+  type SetupGuardCard,
+} from '../../core/setup/setupGuard';
 import type { BlastRadiusReport, SnapshotMeta } from '../../core/types';
 
 export type DashboardLocale = 'en' | 'fr';
@@ -61,6 +66,7 @@ export interface DashboardViewState {
   git: DashboardGitState;
   prdCompass: DashboardPrdCompass;
   setupActions: SetupGuardAction[];
+  setupCards: SetupGuardCard[];
 }
 
 export interface DashboardModelInput {
@@ -77,11 +83,58 @@ export interface DashboardModelInput {
   hasWorkspaceQuality?: boolean;
   hasLefthookConfig?: boolean;
   hasDependabotConfig?: boolean;
+  criticalSecretsCount?: number;
+  hasEditorConfig?: boolean;
+  hasGitignore?: boolean;
+  hasVscodeSettings?: boolean;
+  hasVscodeExtensions?: boolean;
+  hasLefthookBinary?: boolean;
+  hasGitleaksBinary?: boolean;
+  hasGhBinary?: boolean;
+  lefthookInstallCommand?: string;
+  gitleaksInstallCommand?: string;
+  ghInstallCommand?: string;
   docHealth?: WorkspaceDocHealth;
   latestSnapshot: SnapshotMeta | null;
   blastRadius: BlastRadiusReport | null;
   criticalFilesThreshold?: number;
   criticalDeletedThreshold?: number;
+}
+
+export function mapSetupActionTargetToCommand(target: SetupGuardActionTarget): {
+  command: string;
+  arg?: string;
+} {
+  switch (target) {
+    case 'initGit':
+      return { command: 'vibeguard.initGit' };
+    case 'protectEnv':
+      return { command: 'vibeguard.protectEnv' };
+    case 'scanRadar':
+      return { command: 'vibeguard.scanWorkspace' };
+    case 'initWorkspaceQuality':
+      return { command: 'vibeguard.initWorkspaceQuality' };
+    case 'initLefthook':
+      return { command: 'vibeguard.initLefthook' };
+    case 'installLefthookCli':
+      return { command: 'vibeguard.installCliTool', arg: 'lefthook' };
+    case 'installGitleaksCli':
+      return { command: 'vibeguard.installCliTool', arg: 'gitleaks' };
+    case 'initDebugConfig':
+      return { command: 'vibeguard.initDebugConfig' };
+    case 'initGithubWorkflow':
+      return { command: 'vibeguard.initGithubWorkflow' };
+    case 'initReleaseGuard':
+      return { command: 'vibeguard.initReleaseGuard' };
+    case 'initGithubRepo':
+      return { command: 'vibeguard.initGithubRepo' };
+    case 'configureGithubSecurity':
+      return { command: 'vibeguard.configureGithubSecurity' };
+    case 'installGhCli':
+      return { command: 'vibeguard.installCliTool', arg: 'gh' };
+    case 'syncAgentsMd':
+      return { command: 'vibeguard.syncAgentsMd' };
+  }
 }
 
 function clampPercent(value: number): number {
@@ -334,6 +387,32 @@ export function buildDashboardState(input: DashboardModelInput): DashboardViewSt
         ],
       };
 
+  const setupCards = buildSetupGuardCards({
+    locale,
+    isGitRepo: input.isGitRepo,
+    isEnvIgnored: input.isEnvIgnored,
+    criticalSecretsCount: input.criticalSecretsCount ?? 0,
+    hasEditorConfig: input.hasEditorConfig ?? input.hasWorkspaceQuality !== false,
+    hasGitignore: input.hasGitignore ?? (input.isEnvIgnored || input.hasWorkspaceQuality !== false),
+    hasVscodeSettings: input.hasVscodeSettings ?? input.hasWorkspaceQuality !== false,
+    hasVscodeExtensions: input.hasVscodeExtensions ?? input.hasWorkspaceQuality !== false,
+    hasLefthookConfig: input.hasLefthookConfig ?? true,
+    hasLefthookBinary: input.hasLefthookBinary ?? true,
+    hasGitleaksBinary: input.hasGitleaksBinary ?? true,
+    lefthookInstallCommand: input.lefthookInstallCommand ?? 'brew install lefthook',
+    gitleaksInstallCommand: input.gitleaksInstallCommand ?? 'brew install gitleaks',
+    hasLaunchConfig: input.hasLaunchConfig,
+    hasGithubWorkflow: input.hasGithubWorkflow,
+    hasDetectableCiScripts: input.hasDetectableCiScripts,
+    hasReleaseGuard: input.hasReleaseGuard,
+    hasRemoteOrigin: input.hasRemoteOrigin,
+    hasDependabotConfig: input.hasDependabotConfig ?? true,
+    hasGhBinary: input.hasGhBinary ?? true,
+    ghInstallCommand: input.ghInstallCommand ?? 'brew install gh',
+    hasAgentsMd: input.hasAgentsMd,
+    pendingAgentsRuleCount: input.pendingAgentsRuleCount,
+  });
+
   return {
     locale,
     blast: computeBlastState(input),
@@ -345,5 +424,6 @@ export function buildDashboardState(input: DashboardModelInput): DashboardViewSt
     },
     prdCompass,
     setupActions: computeSetupActions(input),
+    setupCards,
   };
 }

@@ -13,6 +13,7 @@ export interface ExternalToolsStatus {
   installCommands: {
     lefthook: string;
     gitleaks: string;
+    gh: string;
   };
 }
 
@@ -51,22 +52,26 @@ async function defaultExecCheck(command: string, args: readonly string[]): Promi
 export function getInstallHintsForPlatform(platform: NodeJS.Platform = process.platform): {
   lefthook: string;
   gitleaks: string;
+  gh: string;
 } {
   if (platform === 'darwin') {
     return {
       lefthook: 'brew install lefthook',
       gitleaks: 'brew install gitleaks',
+      gh: 'brew install gh',
     };
   }
   if (platform === 'win32') {
     return {
       lefthook: 'winget install evilmartians.lefthook',
       gitleaks: 'winget install gitleaks.gitleaks',
+      gh: 'winget install GitHub.cli',
     };
   }
   return {
     lefthook: 'go install github.com/evilmartians/lefthook@latest',
     gitleaks: 'https://github.com/gitleaks/gitleaks#installing',
+    gh: 'https://cli.github.com/',
   };
 }
 
