@@ -44,13 +44,16 @@ import {
 import type { SnapshotMeta, VibeGuardConfig } from './types';
 import { ArchitectureWebviewController } from './ui/architectureWebview';
 import { VibeGuardCodeActionProvider } from './ui/codeActions';
-import { type CockpitNode, CockpitProvider, PREFLIGHT_STATE_KEY } from './ui/cockpitProvider';
+import { buildDashboardState } from './ui/dashboardModel';
+import { DashboardViewProvider } from './ui/dashboardViewProvider';
 import { DiagnosticsController } from './ui/diagnostics';
 import {
   isEnvIgnoredInGitignore,
   type PreflightStateMap,
   toggleManualPreflightState,
 } from './ui/preflight';
+import { PREFLIGHT_STATE_KEY, PreflightViewProvider } from './ui/preflightViewProvider';
+import { type RadarNode, RadarViewProvider, summarizeRadarEntries } from './ui/radarViewProvider';
 import { StatusBarController } from './ui/statusBar';
 
 const execFileAsync = promisify(execFile);
@@ -164,7 +167,7 @@ export function activate(context: vscode.ExtensionContext): void {
             cycleCount: graph.stats.cycleCount,
           }),
         ).then(() => {
-          cockpitProvider.refresh();
+          refreshCockpitViews();
         });
       }
     },
@@ -173,32 +176,43 @@ export function activate(context: vscode.ExtensionContext): void {
   let blastDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   let radarDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const cockpitProvider = new CockpitProvider(workspaceRoot, context.workspaceState, async () => {
-    const agentsExists = await access(path.join(workspaceRoot, 'AGENTS.md'))
-      .then(() => true)
-      .catch(() => false);
-    const pendingAgentsRuleCount = getPendingRuleCount(trackerState, getLocale());
+  const dashboardViewProvider = new DashboardViewProvider(async () => {
+    const [agentsExists, gitignoreContent, isGitRepo, launchExists, workflowExists, ciScripts] =
+      await Promise.all([
+        access(path.join(workspaceRoot, 'AGENTS.md'))
+          .then(() => true)
+          .catch(() => false),
+        readFile(path.join(workspaceRoot, '.gitignore'), 'utf8').catch(() => null),
+        gitClient.isRepository(),
+        hasLaunchConfig(workspaceRoot),
+        hasGithubWorkflow(workspaceRoot),
+        getWorkspaceCiScripts(workspaceRoot),
+      ]);
 
-    const [isGitRepo, launchExists, workflowExists, ciScripts] = await Promise.all([
-      gitClient.isRepository(),
-      hasLaunchConfig(workspaceRoot),
-      hasGithubWorkflow(workspaceRoot),
-      getWorkspaceCiScripts(workspaceRoot),
-    ]);
+    const locale = getLocale() === 'fr' ? 'fr' : 'en';
+    const pendingAgentsRuleCount = getPendingRuleCount(trackerState, locale);
+    const isEnvIgnored = gitignoreContent !== null && isEnvIgnoredInGitignore(gitignoreContent);
+    const lastFailure = terminalMonitor.getLastTerminalFailure();
+
     if (!isGitRepo) {
-      return {
+      return buildDashboardState({
+        locale,
         isGitRepo: false,
         hasRemoteOrigin: false,
         hasLaunchConfig: launchExists,
         hasGithubWorkflow: workflowExists,
         hasDetectableCiScripts: ciScripts.length > 0,
-        latestSnapshot: null,
-        blastRadius: null,
-        diagnosticEntries: diagnosticsController.getAllEntries(),
-        lastTerminalFailure: terminalMonitor.getLastTerminalFailure(),
+        isEnvIgnored,
         hasAgentsMd: agentsExists,
         pendingAgentsRuleCount,
-      };
+        latestSnapshot: null,
+        blastRadius: null,
+        lastTerminalFailure: lastFailure
+          ? { command: lastFailure.command, exitCode: lastFailure.exitCode }
+          : null,
+        criticalFilesThreshold: currentConfig.blastRadius.criticalFiles,
+        criticalDeletedThreshold: currentConfig.blastRadius.criticalDeletedLines,
+      });
     }
 
     const [snapshots, blastRadius, remoteExists] = await Promise.all([
@@ -207,28 +221,87 @@ export function activate(context: vscode.ExtensionContext): void {
       gitClient.hasRemoteOrigin(),
     ]);
 
-    return {
+    return buildDashboardState({
+      locale,
       isGitRepo: true,
       hasRemoteOrigin: remoteExists,
       hasLaunchConfig: launchExists,
       hasGithubWorkflow: workflowExists,
       hasDetectableCiScripts: ciScripts.length > 0,
-      latestSnapshot: snapshots[0] ?? null,
-      blastRadius,
-      diagnosticEntries: diagnosticsController.getAllEntries(),
-      lastTerminalFailure: terminalMonitor.getLastTerminalFailure(),
+      isEnvIgnored,
       hasAgentsMd: agentsExists,
       pendingAgentsRuleCount,
-    };
+      latestSnapshot: snapshots[0] ?? null,
+      blastRadius,
+      lastTerminalFailure: lastFailure
+        ? { command: lastFailure.command, exitCode: lastFailure.exitCode }
+        : null,
+      criticalFilesThreshold: currentConfig.blastRadius.criticalFiles,
+      criticalDeletedThreshold: currentConfig.blastRadius.criticalDeletedLines,
+    });
   });
 
-  const cockpitTreeView = vscode.window.createTreeView('vibeguard.cockpit', {
-    treeDataProvider: cockpitProvider,
+  const radarViewProvider = new RadarViewProvider(workspaceRoot, () =>
+    diagnosticsController.getAllEntries(),
+  );
+  const preflightViewProvider = new PreflightViewProvider(
+    workspaceRoot,
+    context.workspaceState,
+    async () => ({
+      isGitRepo: await gitClient.isRepository(),
+      diagnosticEntries: diagnosticsController.getAllEntries(),
+    }),
+  );
+
+  const radarTreeView = vscode.window.createTreeView('vibeguard.radarView', {
+    treeDataProvider: radarViewProvider,
     showCollapseAll: true,
   });
+  const preflightTreeView = vscode.window.createTreeView('vibeguard.preflightView', {
+    treeDataProvider: preflightViewProvider,
+  });
+
+  const updateViewMetadata = async (): Promise<void> => {
+    const entries = diagnosticsController.getAllEntries();
+    const summary = summarizeRadarEntries(entries);
+    radarTreeView.description = t('cockpit.section.radar.summary', {
+      critical: summary.critical,
+      warning: summary.warning,
+    });
+    radarTreeView.badge =
+      summary.total > 0
+        ? {
+            value: summary.total,
+            tooltip: t('radar.view.badgeTooltip', { count: summary.total }),
+          }
+        : undefined;
+
+    try {
+      const progress = await preflightViewProvider.getProgress();
+      preflightTreeView.description = `${progress.passed}/${progress.total}`;
+    } catch {
+      // Ignore preflight badge read failures.
+    }
+  };
+
+  const refreshCockpitViews = (): void => {
+    void dashboardViewProvider.refresh();
+    radarViewProvider.refresh();
+    preflightViewProvider.refresh();
+    void updateViewMetadata();
+  };
+
   context.subscriptions.push(
     terminalMonitor,
     architectureWebview,
+    dashboardViewProvider,
+    radarViewProvider,
+    preflightViewProvider,
+    radarTreeView,
+    preflightTreeView,
+    vscode.window.registerWebviewViewProvider('vibeguard.dashboardView', dashboardViewProvider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
     vscode.window.registerWebviewViewProvider(
       'vibeguard.architecturePanelView',
       architectureWebview,
@@ -244,18 +317,18 @@ export function activate(context: vscode.ExtensionContext): void {
             output: failure.output,
           }),
         ).then(() => {
-          cockpitProvider.refresh();
+          refreshCockpitViews();
         });
       } else {
-        cockpitProvider.refresh();
+        refreshCockpitViews();
       }
     }),
-    cockpitProvider,
-    cockpitTreeView,
     diagnosticsController.onDidChangeDiagnostics(() => {
-      cockpitProvider.refresh();
+      refreshCockpitViews();
     }),
   );
+
+  void updateViewMetadata();
 
   const runRadarForDocument = async (
     document: vscode.TextDocument,
@@ -284,7 +357,7 @@ export function activate(context: vscode.ExtensionContext): void {
             nextState = recordOccurrence(nextState, { kind: 'radar', ruleId });
           }
           await persistTrackerState(nextState);
-          cockpitProvider.refresh();
+          refreshCockpitViews();
         }
       }
 
@@ -313,13 +386,13 @@ export function activate(context: vscode.ExtensionContext): void {
       const isRepo = await gitClient.isRepository();
       if (!isRepo) {
         statusBar.showUninitialized();
-        cockpitProvider.refresh();
+        refreshCockpitViews();
         return;
       }
 
       const report = await analyzeBlastRadius(gitClient, currentConfig);
       statusBar.updateBlastRadius(report);
-      cockpitProvider.refresh();
+      refreshCockpitViews();
 
       for (const prev of Array.from(notifiedSensitiveFiles)) {
         if (!report.sensitiveFilesTouched.includes(prev)) {
@@ -395,7 +468,7 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage(
         t('notify.snapshot.created', { id: snapshot.id, files: snapshot.filesCount }),
       );
-      cockpitProvider.refresh();
+      refreshCockpitViews();
     }),
   );
 
@@ -487,7 +560,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand(
       'vibeguard.copyFixPrompt',
-      async (uriOrNode?: vscode.Uri | CockpitNode, diagnostic?: vscode.Diagnostic) => {
+      async (uriOrNode?: vscode.Uri | RadarNode, diagnostic?: vscode.Diagnostic) => {
         let finding =
           uriOrNode && 'kind' in uriOrNode && uriOrNode.kind === 'radarAlert'
             ? uriOrNode.entry.finding
@@ -511,7 +584,10 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('vibeguard.refreshCockpit', async () => {
       await refreshBlastRadius();
-      cockpitProvider.refresh();
+      refreshCockpitViews();
+    }),
+    vscode.commands.registerCommand('vibeguard.openSettings', async () => {
+      await vscode.commands.executeCommand('workbench.action.openSettings', 'vibeguard.');
     }),
   );
 
@@ -523,7 +599,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const currentState = context.workspaceState.get<PreflightStateMap>(PREFLIGHT_STATE_KEY, {});
       const nextState = toggleManualPreflightState(currentState, itemId);
       await context.workspaceState.update(PREFLIGHT_STATE_KEY, nextState);
-      cockpitProvider.refresh();
+      refreshCockpitViews();
     }),
   );
 
@@ -531,7 +607,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('vibeguard.protectEnv', async () => {
       try {
         const result = await protectEnvInGitignore(workspaceRoot);
-        cockpitProvider.refresh();
+        refreshCockpitViews();
         if (!result.changed) {
           void vscode.window.showInformationMessage(t('notify.protectEnv.alreadyProtected'));
           return;
@@ -572,7 +648,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        cockpitProvider.refresh();
+        refreshCockpitViews();
         const startBtn = t('notify.debugConfig.startButton');
         const action = await vscode.window.showInformationMessage(
           t('notify.debugConfig.created', { stack }),
@@ -747,7 +823,7 @@ export function activate(context: vscode.ExtensionContext): void {
           repoUrl = payload.html_url ?? payload.clone_url;
         }
 
-        cockpitProvider.refresh();
+        refreshCockpitViews();
         const openBtn = t('github.repo.openUrl');
         const action = await vscode.window.showInformationMessage(
           t('github.repo.created', { url: repoUrl }),
@@ -787,7 +863,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        cockpitProvider.refresh();
+        refreshCockpitViews();
         const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(result.filePath));
         await vscode.window.showTextDocument(doc);
         void vscode.window.showInformationMessage(
@@ -935,7 +1011,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
         await writeFile(agentsPath, nextContent, 'utf8');
         await persistTrackerState(markRulesSynced(trackerState, rules));
-        cockpitProvider.refresh();
+        refreshCockpitViews();
 
         const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(agentsPath));
         const editor = await vscode.window.showTextDocument(doc, { preview: false });
@@ -958,7 +1034,7 @@ export function activate(context: vscode.ExtensionContext): void {
       lastSavedRadarSignatureByFile.clear();
       recordedCycleThisSession = false;
       await persistTrackerState(createInitialTrackerState());
-      cockpitProvider.refresh();
+      refreshCockpitViews();
       void vscode.window.showInformationMessage(t('agents.tracker.resetDone'));
     }),
   );
@@ -1005,7 +1081,7 @@ export function activate(context: vscode.ExtensionContext): void {
       setLocale(nextLocale);
 
       statusBar.refreshLabels();
-      cockpitProvider.refresh();
+      refreshCockpitViews();
       void architectureWebview.refresh();
       scheduleBlastRefresh();
 

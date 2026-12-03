@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { buildDashboardState, type DashboardModelInput } from './dashboardModel';
+
+function createBaseInput(overrides: Partial<DashboardModelInput> = {}): DashboardModelInput {
+  return {
+    locale: 'en',
+    isGitRepo: true,
+    hasRemoteOrigin: true,
+    hasLaunchConfig: true,
+    hasGithubWorkflow: true,
+    hasDetectableCiScripts: true,
+    isEnvIgnored: true,
+    hasAgentsMd: true,
+    pendingAgentsRuleCount: 0,
+    latestSnapshot: {
+      id: 'snap-1',
+      ref: 'refs/vibeguard/snapshots/snap-1',
+      createdAt: 1_764_720_000_000,
+      message: 'Before refactor',
+      filesCount: 2,
+    },
+    blastRadius: {
+      changedFiles: 0,
+      addedLines: 0,
+      deletedLines: 0,
+      sensitiveFilesTouched: [],
+      level: 'safe',
+      timestamp: 1_764_720_000_000,
+    },
+    lastTerminalFailure: null,
+    ...overrides,
+  };
+}
+
+describe('dashboardModel', () => {
+  it('hides Setup Guard completely when everything is configured and no rules are pending', () => {
+    const state = buildDashboardState(createBaseInput());
+    expect(state.setupActions).toEqual([]);
+    expect(state.blast.level).toBe('ok');
+    expect(state.blast.fillPercent).toBe(0);
+    expect(state.terminal.hasFailure).toBe(false);
+  });
+
+  it('computes Blast Radius fill percentage, level, and sensitive files accurately', () => {
+    const warningState = buildDashboardState(
+      createBaseInput({
+        blastRadius: {
+          changedFiles: 6,
+          addedLines: 40,
+          deletedLines: 20,
+          sensitiveFilesTouched: ['.env'],
+          level: 'warning',
+          timestamp: 1_764_720_000_000,
+        },
+      }),
+    );
+    expect(warningState.blast.level).toBe('warning');
+    expect(warningState.blast.fillPercent).toBe(60);
+    expect(warningState.blast.sensitiveFilesTouched).toEqual(['.env']);
+
+    const criticalState = buildDashboardState(
+      createBaseInput({
+        locale: 'fr',
+        blastRadius: {
+          changedFiles: 12,
+          addedLines: 100,
+          deletedLines: 600,
+          sensitiveFilesTouched: [],
+          level: 'critical',
+          timestamp: 1_764_720_000_000,
+        },
+      }),
+    );
+    expect(criticalState.blast.level).toBe('critical');
+    expect(criticalState.blast.fillPercent).toBe(100);
+    expect(criticalState.blast.label).toBe('Critique');
+  });
+
+  it('filters Setup Guard actions strictly to missing items and pending AGENTS.md rules', () => {
+    const state = buildDashboardState(
+      createBaseInput({
+        locale: 'fr',
+        isEnvIgnored: false,
+        hasLaunchConfig: false,
+        pendingAgentsRuleCount: 2,
+      }),
+    );
+
+    expect(state.setupActions.map((a) => a.id)).toEqual([
+      'protectEnv',
+      'initDebugConfig',
+      'syncAgentsMd',
+    ]);
+    expect(state.setupActions[2]?.badge).toBe('2');
+    expect(state.setupActions[2]?.description).toContain('2 nouvelle(s) règle(s)');
+  });
+
+  it('surfaces terminal failure badge state and inactive git state', () => {
+    const state = buildDashboardState(
+      createBaseInput({
+        isGitRepo: false,
+        blastRadius: null,
+        latestSnapshot: null,
+        lastTerminalFailure: {
+          command: 'npm test',
+          exitCode: 1,
+        },
+      }),
+    );
+
+    expect(state.blast.level).toBe('inactive');
+    expect(state.blast.fillPercent).toBe(0);
+    expect(state.terminal.hasFailure).toBe(true);
+    expect(state.terminal.command).toBe('npm test');
+    expect(state.terminal.exitCode).toBe(1);
+    expect(state.setupActions.some((a) => a.id === 'initGit')).toBe(true);
+    expect(state.setupActions.some((a) => a.id === 'initGithubRepo')).toBe(false);
+  });
+});

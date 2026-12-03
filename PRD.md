@@ -75,7 +75,7 @@ Point d'entrée unique dans la barre latérale d'Antigravity.
   - [x] Générateur de workflow CI GitHub Actions adapté aux scripts détectés dans `package.json`.
 - [x] **V2 — Packager de debug chirurgical :** Capture automatique des erreurs terminal + dernier diff Git pour générer un prompt de débogage structuré (_Hypothèse → Cause → Correctif minimal_).
 - [x] **V2 — Carte d'architecture vivante (Webview) :** Graphe interactif distinguant visuellement Frontend, Backend, Base de données et API externes.
-- [ ] **V2.2 — Refonte ergonomique de l'interface (Cockpit modulaire) :**
+- [x] **V2.2 — Refonte ergonomique de l'interface (Cockpit modulaire) :**
   - Remplacer le TreeView unique surchargé par une barre latérale structurée en groupes fonctionnels distincts :
     1. **Tableau de bord & Actions (`WebviewView` compacte) :** jauge visuelle _Blast Radius_, boutons explicites séparés par groupe (_Filet Git_ : Snapshot / Rollback ; _Outils_ : Carte d'architecture / Debug chirurgical) et bandeau _Setup Guard_ contextuel (affiché uniquement lorsqu'une configuration manque).
     2. **Alertes Radar (vue dédiée repliable) :** liste groupée par fichier avec compteur dans l'en-tête et accès direct à la ligne + Quick Fix.

@@ -2,7 +2,7 @@
   "name": "vibeguard-antigravity",
   "displayName": "VibeGuard",
   "description": "%extension.description%",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "groovybronx",
   "license": "MIT",
   "repository": {
@@ -97,6 +97,11 @@
         "command": "vibeguard.resetAgentsTracker",
         "title": "%command.resetAgentsTracker.title%",
         "icon": "$(clear-all)"
+      },
+      {
+        "command": "vibeguard.openSettings",
+        "title": "%command.openSettings.title%",
+        "icon": "$(gear)"
       }
     ],
     "viewsContainers": {
@@ -118,8 +123,18 @@
     "views": {
       "vibeguard-sidebar": [
         {
-          "id": "vibeguard.cockpit",
-          "name": "%view.cockpit.name%"
+          "type": "webview",
+          "id": "vibeguard.dashboardView",
+          "name": "%view.dashboard.name%"
+        },
+        {
+          "id": "vibeguard.radarView",
+          "name": "%view.radar.name%"
+        },
+        {
+          "id": "vibeguard.preflightView",
+          "name": "%view.preflight.name%",
+          "visibility": "collapsed"
         }
       ],
       "vibeguard-panel": [
@@ -133,25 +148,20 @@
     "menus": {
       "view/title": [
         {
-          "command": "vibeguard.openArchitectureMap",
-          "when": "view == vibeguard.cockpit",
-          "group": "navigation"
-        },
-        {
-          "command": "vibeguard.packageDebugPrompt",
-          "when": "view == vibeguard.cockpit",
-          "group": "navigation"
+          "command": "vibeguard.openSettings",
+          "when": "view == vibeguard.dashboardView",
+          "group": "navigation@1"
         },
         {
           "command": "vibeguard.refreshCockpit",
-          "when": "view == vibeguard.cockpit",
-          "group": "navigation"
+          "when": "view == vibeguard.dashboardView",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
         {
           "command": "vibeguard.copyFixPrompt",
-          "when": "view == vibeguard.cockpit && viewItem == vibeguardAlert",
+          "when": "view == vibeguard.radarView && viewItem == vibeguardAlert",
           "group": "inline"
         }
       ]

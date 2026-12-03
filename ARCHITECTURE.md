@@ -63,12 +63,16 @@ src/
 │   └── agentsSync.test.ts       # Tests unitaires Vitest sur la création, mise à jour et préservation manuelle
 └── ui/
     ├── architectureWebview.ts   # Webview interactive 3 vues (Modules, Focus, File) avec Pan & Zoom et CSP stricte
+    ├── dashboardModel.ts        # Modèle pur du Tableau de bord (Blast Radius, Setup Guard, état terminal)
+    ├── dashboardModel.test.ts   # Tests unitaires Vitest sur dashboardModel
+    ├── dashboardViewProvider.ts # WebviewView compacte Tableau de bord & Actions (CSP stricte, thème IDE)
+    ├── radarViewProvider.ts     # TreeView dédiée des alertes Radar groupées par fichier + badge
+    ├── preflightViewProvider.ts # TreeView dédiée de la checklist Pre-flight avec progression X/Y
     ├── statusBar.ts             # Indicateur Blast Radius (vert/jaune/rouge) + accès rapide Snapshot/Rollback
     ├── diagnostics.ts           # Conversion des DiagnosticFinding en DiagnosticCollection native + hover pédagogique
     ├── codeActions.ts           # Quick Fix "VibeGuard: Copier le prompt de correction"
     ├── preflight.ts             # Logique pure de la checklist Pre-flight (auto + manuelle)
-    ├── preflight.test.ts        # Tests unitaires Vitest sur la checklist Pre-flight
-    └── cockpitProvider.ts       # Sidebar TreeView (État du projet, Alertes Radar, Checklist Pre-flight, Setup Guard)
+    └── preflight.test.ts        # Tests unitaires Vitest sur la checklist Pre-flight
 ```
 
 ## 4. Flux de données
