@@ -1,0 +1,243 @@
+import type { BlastRadiusReport, SnapshotMeta } from '../../core/types';
+
+export type DashboardLocale = 'en' | 'fr';
+
+export type SetupGuardActionId =
+  | 'initGit'
+  | 'protectEnv'
+  | 'initDebugConfig'
+  | 'initGithubRepo'
+  | 'initGithubWorkflow'
+  | 'initReleaseGuard'
+  | 'syncAgentsMd';
+
+export interface SetupGuardAction {
+  id: SetupGuardActionId;
+  command: string;
+  label: string;
+  description: string;
+  badge?: string;
+}
+
+export interface DashboardBlastState {
+  level: 'ok' | 'warning' | 'critical' | 'inactive';
+  fillPercent: number;
+  changedFiles: number;
+  addedLines: number;
+  deletedLines: number;
+  sensitiveFilesTouched: string[];
+  label: string;
+}
+
+export interface DashboardGitState {
+  isGitRepo: boolean;
+  hasRemoteOrigin: boolean;
+  snapshotLabel: string;
+  snapshotTooltip: string;
+}
+
+export interface DashboardViewState {
+  locale: DashboardLocale;
+  blast: DashboardBlastState;
+  git: DashboardGitState;
+  setupActions: SetupGuardAction[];
+}
+
+export interface DashboardModelInput {
+  locale: DashboardLocale;
+  isGitRepo: boolean;
+  hasRemoteOrigin: boolean;
+  hasLaunchConfig: boolean;
+  hasGithubWorkflow: boolean;
+  hasDetectableCiScripts: boolean;
+  hasReleaseGuard: boolean;
+  isEnvIgnored: boolean;
+  hasAgentsMd: boolean;
+  pendingAgentsRuleCount: number;
+  latestSnapshot: SnapshotMeta | null;
+  blastRadius: BlastRadiusReport | null;
+  criticalFilesThreshold?: number;
+  criticalDeletedThreshold?: number;
+}
+
+function clampPercent(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function computeBlastState(input: DashboardModelInput): DashboardBlastState {
+  const { locale, isGitRepo, blastRadius } = input;
+
+  if (!isGitRepo || !blastRadius) {
+    return {
+      level: 'inactive',
+      fillPercent: 0,
+      changedFiles: 0,
+      addedLines: 0,
+      deletedLines: 0,
+      sensitiveFilesTouched: [],
+      label: locale === 'fr' ? 'Git inactif' : 'Git inactive',
+    };
+  }
+
+  const criticalFiles = Math.max(1, input.criticalFilesThreshold ?? 10);
+  const criticalDeleted = Math.max(1, input.criticalDeletedThreshold ?? 500);
+
+  const fileRatio = (blastRadius.changedFiles / criticalFiles) * 100;
+  const deletedRatio = (blastRadius.deletedLines / criticalDeleted) * 100;
+  let fillPercent = clampPercent(Math.max(fileRatio, deletedRatio));
+
+  if (blastRadius.changedFiles > 0 && fillPercent < 15) {
+    fillPercent = 15;
+  }
+
+  const level: DashboardBlastState['level'] =
+    blastRadius.level === 'critical'
+      ? 'critical'
+      : blastRadius.level === 'warning'
+        ? 'warning'
+        : 'ok';
+
+  if (level === 'warning' && fillPercent < 50) {
+    fillPercent = 50;
+  } else if (level === 'critical' && fillPercent < 85) {
+    fillPercent = 85;
+  }
+
+  const label =
+    level === 'critical'
+      ? locale === 'fr'
+        ? 'Critique'
+        : 'Critical'
+      : level === 'warning'
+        ? locale === 'fr'
+          ? 'Attention'
+          : 'Warning'
+        : 'OK';
+
+  return {
+    level,
+    fillPercent,
+    changedFiles: blastRadius.changedFiles,
+    addedLines: blastRadius.addedLines,
+    deletedLines: blastRadius.deletedLines,
+    sensitiveFilesTouched: [...blastRadius.sensitiveFilesTouched],
+    label,
+  };
+}
+
+function computeSetupActions(input: DashboardModelInput): SetupGuardAction[] {
+  const { locale } = input;
+  const actions: SetupGuardAction[] = [];
+
+  if (!input.isGitRepo) {
+    actions.push({
+      id: 'initGit',
+      command: 'vibeguard.initGit',
+      label: locale === 'fr' ? 'Initialiser Git (1 clic)' : 'Initialize Git (1 click)',
+      description:
+        locale === 'fr' ? 'Crée main + .gitignore sûr' : 'Creates main + safe .gitignore',
+    });
+  }
+
+  if (!input.isEnvIgnored) {
+    actions.push({
+      id: 'protectEnv',
+      command: 'vibeguard.protectEnv',
+      label: locale === 'fr' ? 'Protéger .env dans .gitignore' : 'Protect .env in .gitignore',
+      description: locale === 'fr' ? 'Exclut .env et .env.*' : 'Excludes .env and .env.*',
+    });
+  }
+
+  if (!input.hasLaunchConfig) {
+    actions.push({
+      id: 'initDebugConfig',
+      command: 'vibeguard.initDebugConfig',
+      label: locale === 'fr' ? 'Configurer le Debug F5' : 'Configure F5 Debug',
+      description: locale === 'fr' ? 'Génère .vscode/launch.json' : 'Generates .vscode/launch.json',
+    });
+  }
+
+  if (input.isGitRepo && !input.hasRemoteOrigin) {
+    actions.push({
+      id: 'initGithubRepo',
+      command: 'vibeguard.initGithubRepo',
+      label: locale === 'fr' ? 'Connecter / Créer repo GitHub' : 'Connect / Create GitHub repo',
+      description:
+        locale === 'fr' ? 'Privé / Public + garde-fou' : 'Private / Public + secret guard',
+    });
+  }
+
+  if (input.isGitRepo && !input.hasGithubWorkflow && input.hasDetectableCiScripts) {
+    actions.push({
+      id: 'initGithubWorkflow',
+      command: 'vibeguard.initGithubWorkflow',
+      label: locale === 'fr' ? 'Générer CI GitHub Actions' : 'Generate GitHub Actions CI',
+      description:
+        locale === 'fr' ? 'Crée .github/workflows/ci.yml' : 'Creates .github/workflows/ci.yml',
+    });
+  }
+
+  if (input.isGitRepo && input.hasRemoteOrigin && !input.hasReleaseGuard) {
+    actions.push({
+      id: 'initReleaseGuard',
+      command: 'vibeguard.initReleaseGuard',
+      label: locale === 'fr' ? 'Configurer Release & Changelog' : 'Setup Release & Changelog',
+      description:
+        locale === 'fr' ? 'release-please + CHANGELOG.md' : 'release-please + CHANGELOG.md',
+    });
+  }
+
+  if (!input.hasAgentsMd || input.pendingAgentsRuleCount > 0) {
+    const pending = input.pendingAgentsRuleCount;
+    actions.push({
+      id: 'syncAgentsMd',
+      command: 'vibeguard.syncAgentsMd',
+      label: locale === 'fr' ? 'Synchroniser AGENTS.md' : 'Sync AGENTS.md',
+      description: !input.hasAgentsMd
+        ? locale === 'fr'
+          ? 'Créer AGENTS.md avec les règles projet'
+          : 'Create AGENTS.md with project rules'
+        : locale === 'fr'
+          ? `${pending} nouvelle(s) règle(s) prête(s)`
+          : `${pending} new rule(s) ready`,
+      badge: pending > 0 ? `${pending}` : undefined,
+    });
+  }
+
+  return actions;
+}
+
+/**
+ * Pure deterministic builder for the modular Cockpit Dashboard state (zero vscode dependency).
+ */
+export function buildDashboardState(input: DashboardModelInput): DashboardViewState {
+  const { locale, latestSnapshot } = input;
+  const dateLocale = locale === 'fr' ? 'fr-FR' : 'en-US';
+
+  const snapshotLabel = latestSnapshot
+    ? new Date(latestSnapshot.createdAt).toLocaleString(dateLocale)
+    : locale === 'fr'
+      ? 'Aucun snapshot'
+      : 'No snapshot yet';
+
+  const snapshotTooltip = latestSnapshot
+    ? `${latestSnapshot.ref} — ${latestSnapshot.message}`
+    : locale === 'fr'
+      ? 'Créez un snapshot avant une modification risquée'
+      : 'Create a snapshot before making risky changes';
+
+  return {
+    locale,
+    blast: computeBlastState(input),
+    git: {
+      isGitRepo: input.isGitRepo,
+      hasRemoteOrigin: input.hasRemoteOrigin,
+      snapshotLabel,
+      snapshotTooltip,
+    },
+    setupActions: computeSetupActions(input),
+  };
+}

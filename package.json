@@ -45,11 +45,6 @@
         "icon": "$(search)"
       },
       {
-        "command": "vibeguard.copyFixPrompt",
-        "title": "%command.copyFixPrompt.title%",
-        "icon": "$(copy)"
-      },
-      {
         "command": "vibeguard.refreshCockpit",
         "title": "%command.refreshCockpit.title%",
         "icon": "$(refresh)"
@@ -79,16 +74,6 @@
         "icon": "$(play-circle)"
       },
       {
-        "command": "vibeguard.packageDebugPrompt",
-        "title": "%command.packageDebugPrompt.title%",
-        "icon": "$(bug)"
-      },
-      {
-        "command": "vibeguard.openArchitectureMap",
-        "title": "%command.openArchitectureMap.title%",
-        "icon": "$(type-hierarchy)"
-      },
-      {
         "command": "vibeguard.syncAgentsMd",
         "title": "%command.syncAgentsMd.title%",
         "icon": "$(book)"
@@ -116,13 +101,6 @@
           "title": "%viewContainer.title%",
           "icon": "assets/sidebar-icon.svg"
         }
-      ],
-      "panel": [
-        {
-          "id": "vibeguard-panel",
-          "title": "%viewContainer.panel.title%",
-          "icon": "assets/sidebar-icon.svg"
-        }
       ]
     },
     "views": {
@@ -141,13 +119,6 @@
           "name": "%view.preflight.name%",
           "visibility": "collapsed"
         }
-      ],
-      "vibeguard-panel": [
-        {
-          "type": "webview",
-          "id": "vibeguard.architecturePanelView",
-          "name": "%view.architecturePanel.name%"
-        }
       ]
     },
     "menus": {
@@ -161,13 +132,6 @@
           "command": "vibeguard.refreshCockpit",
           "when": "view == vibeguard.dashboardView",
           "group": "navigation@2"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "vibeguard.copyFixPrompt",
-          "when": "view == vibeguard.radarView && viewItem == vibeguardAlert",
-          "group": "inline"
         }
       ]
     },
@@ -223,12 +187,27 @@
           "type": "number",
           "default": 300,
           "description": "%config.radar.debounceMs.description%"
+        },
+        "vibeguard.autoSnapshot.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.autoSnapshot.enabled.description%"
+        },
+        "vibeguard.autoSnapshot.cooldownMs": {
+          "type": "number",
+          "default": 120000,
+          "description": "%config.autoSnapshot.cooldownMs.description%"
+        },
+        "vibeguard.autoSnapshot.maxRetained": {
+          "type": "number",
+          "default": 20,
+          "description": "%config.autoSnapshot.maxRetained.description%"
         }
       }
     }
   },
   "scripts": {
-    "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
+    "build": "esbuild src/ide/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
     "watch": "npm run build -- --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
