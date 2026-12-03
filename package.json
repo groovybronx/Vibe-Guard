@@ -2,7 +2,7 @@
   "name": "vibeguard-antigravity",
   "displayName": "VibeGuard",
   "description": "%extension.description%",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "groovybronx",
   "license": "MIT",
   "repository": {
@@ -82,6 +82,11 @@
         "command": "vibeguard.packageDebugPrompt",
         "title": "%command.packageDebugPrompt.title%",
         "icon": "$(bug)"
+      },
+      {
+        "command": "vibeguard.openArchitectureMap",
+        "title": "%command.openArchitectureMap.title%",
+        "icon": "$(type-hierarchy)"
       }
     ],
     "viewsContainers": {
@@ -89,6 +94,13 @@
         {
           "id": "vibeguard-sidebar",
           "title": "%viewContainer.title%",
+          "icon": "assets/sidebar-icon.svg"
+        }
+      ],
+      "panel": [
+        {
+          "id": "vibeguard-panel",
+          "title": "%viewContainer.panel.title%",
           "icon": "assets/sidebar-icon.svg"
         }
       ]
@@ -99,10 +111,22 @@
           "id": "vibeguard.cockpit",
           "name": "%view.cockpit.name%"
         }
+      ],
+      "vibeguard-panel": [
+        {
+          "type": "webview",
+          "id": "vibeguard.architecturePanelView",
+          "name": "%view.architecturePanel.name%"
+        }
       ]
     },
     "menus": {
       "view/title": [
+        {
+          "command": "vibeguard.openArchitectureMap",
+          "when": "view == vibeguard.cockpit",
+          "group": "navigation"
+        },
         {
           "command": "vibeguard.packageDebugPrompt",
           "when": "view == vibeguard.cockpit",

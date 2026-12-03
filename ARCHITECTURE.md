@@ -51,7 +51,13 @@ src/
 │   ├── debugPackager.ts         # Moteur pur : nettoyage ANSI, masquage secrets, troncature et prompt structuré
 │   ├── debugPackager.test.ts    # Tests unitaires Vitest sur debugPackager (EN/FR, secrets, troncature)
 │   └── terminalMonitor.ts       # Capture locale en mémoire des commandes terminal en échec (Shell Integration)
+├── architecture/
+│   ├── architectureScanner.ts   # Scanner pur haute capacité (3000 fichiers, modules, exports, cycles Tarjan, Focus)
+│   ├── architectureScanner.test.ts # Tests unitaires Vitest sur le scanner, les cycles et le sous-graphe Focus
+│   ├── graphLayout.ts           # Moteur de placement 2D pur (Sugiyama top-down & Focus left-to-right)
+│   └── graphLayout.test.ts      # Tests unitaires Vitest sur le placement 2D et la gestion des cycles
 └── ui/
+    ├── architectureWebview.ts   # Webview interactive 3 vues (Modules, Focus, File) avec Pan & Zoom et CSP stricte
     ├── statusBar.ts             # Indicateur Blast Radius (vert/jaune/rouge) + accès rapide Snapshot/Rollback
     ├── diagnostics.ts           # Conversion des DiagnosticFinding en DiagnosticCollection native + hover pédagogique
     ├── codeActions.ts           # Quick Fix "VibeGuard: Copier le prompt de correction"

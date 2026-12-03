@@ -74,7 +74,13 @@ Point d'entrée unique dans la barre latérale d'Antigravity.
     - _Implémentation :_ Via GitHub CLI (`gh repo create`) si disponible et authentifié, ou via l'API d'authentification GitHub intégrée à l'IDE.
   - [x] Générateur de workflow CI GitHub Actions adapté aux scripts détectés dans `package.json`.
 - [x] **V2 — Packager de debug chirurgical :** Capture automatique des erreurs terminal + dernier diff Git pour générer un prompt de débogage structuré (_Hypothèse → Cause → Correctif minimal_).
-- [ ] **V2 — Carte d'architecture vivante (Webview) :** Graphe interactif distinguant visuellement Frontend, Backend, Base de données et API externes.
+- [x] **V2 — Carte d'architecture vivante (Webview) :** Graphe interactif distinguant visuellement Frontend, Backend, Base de données et API externes.
+- [ ] **V2.2 — Refonte ergonomique de l'interface (Cockpit modulaire) :**
+  - Remplacer le TreeView unique surchargé par une barre latérale structurée en groupes fonctionnels distincts :
+    1. **Tableau de bord & Actions (`WebviewView` compacte) :** jauge visuelle _Blast Radius_, boutons explicites séparés par groupe (_Filet Git_ : Snapshot / Rollback ; _Outils_ : Carte d'architecture / Debug chirurgical) et bandeau _Setup Guard_ contextuel (affiché uniquement lorsqu'une configuration manque).
+    2. **Alertes Radar (vue dédiée repliable) :** liste groupée par fichier avec compteur dans l'en-tête et accès direct à la ligne + Quick Fix.
+    3. **Checklist Pre-flight (vue dédiée, repliée par défaut) :** progression visible dans le titre (ex. `3/7`) pour ne plus encombrer la barre latérale pendant le développement.
+  - Supprimer les icônes cryptiques en double dans la barre d'en-tête au profit de libellés clairs et d'une hiérarchie visuelle nette (états vs actions).
 - [ ] **V2 — Synchronisation `AGENTS.md` :** Génération et mise à jour automatique des règles de projet pour l'agent IA à partir des erreurs récurrentes rencontrées par l'utilisateur.
 
 ---

@@ -19,6 +19,14 @@ describe('debugPackager', () => {
     expect(stripAnsi(raw)).toBe('Error: Cannot find module\nDone');
   });
 
+  it('strips Braille spinner characters and isolated trailing zsh % markers', () => {
+    const raw = '⠋⠙⠹ Building 100%...\n⠸⠼⠴ Done\n%  ';
+    expect(stripAnsi(raw)).toBe(' Building 100%...\n Done');
+
+    const inlineZsh = 'Partial output   %';
+    expect(stripAnsi(inlineZsh)).toBe('Partial output');
+  });
+
   it('redacts OpenAI, Stripe, and Bearer tokens', () => {
     const sample = [
       'OPENAI_API_KEY=sk-proj-1234567890abcdef1234567890abcdef',
@@ -71,7 +79,8 @@ describe('debugPackager', () => {
       ],
     });
 
-    expect(prompt).toContain('Surgical Debug Context (generated locally by VibeGuard):');
+    expect(prompt.startsWith('# ')).toBe(true);
+    expect(prompt).toContain('# Surgical Debug Context (generated locally by VibeGuard):');
     expect(prompt).toContain('Failed command: `npm test` (exit code 1)');
     expect(prompt).not.toContain('\u001b[');
     expect(prompt).not.toContain('supersecret_token_12345');
@@ -102,7 +111,8 @@ describe('debugPackager', () => {
       ],
     });
 
-    expect(prompt).toContain('Contexte de debug chirurgical (généré localement par VibeGuard) :');
+    expect(prompt.startsWith('# ')).toBe(true);
+    expect(prompt).toContain('# Contexte de debug chirurgical (généré localement par VibeGuard) :');
     expect(prompt).toContain('Commande en échec : `npm run build` (code de sortie 2)');
     expect(prompt).toContain('Fichiers modifiés :');
     expect(prompt).toContain('Extrait du diff Git récent :');
