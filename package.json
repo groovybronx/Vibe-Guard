@@ -227,8 +227,9 @@
     }
   },
   "scripts": {
-    "build": "esbuild src/ide/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap && npm run build:plugin",
+    "build": "esbuild src/ide/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap && npm run build:plugin && npm run build:mcp",
     "build:plugin": "esbuild src/plugin/hookRunner.ts --bundle --outfile=plugin/dist/hook-runner.cjs --format=cjs --platform=node --sourcemap",
+    "build:mcp": "esbuild src/plugin/mcp/mcpServer.ts --bundle --outfile=plugin/dist/mcp-server.cjs --format=cjs --platform=node --sourcemap && node scripts/build-mcp-app.mjs",
     "watch": "npm run build -- --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -238,7 +239,10 @@
     "package": "vsce package"
   },
   "dependencies": {
-    "@babel/parser": "^7.26.0"
+    "@babel/parser": "^7.26.0",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

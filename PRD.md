@@ -87,6 +87,6 @@ src/
 
 ### Jalon 4 — Cockpit Unifié MCP App (IDE + Antigravity 2.0)
 
-- [ ] Exposer les commandes et l'état de `src/core/` via un serveur MCP local (`mcp_config.json`) et une **MCP App** (`ui://vibeguard/cockpit.html`, entrypoints `aux_pane` et `global`).
-- [ ] Unifier le parcours progressif Étapes 0 → 4 dans la MCP App (dialogue direct avec la conversation Antigravity, sans copier-coller).
-- [ ] Simplifier l'extension `.vsix` à son strict rôle éditeur natif (`StatusBar`, `Diagnostics`, `Hover`, `vscode.git`, `launch.json`).
+- [x] Exposer les commandes et l'état de `src/core/` via un serveur MCP local (`plugin/mcp_config.json` + `plugin/dist/mcp-server.cjs`) et une **MCP App** (`ui://vibeguard/cockpit.html`, entrypoints `aux_pane` et `global`).
+- [x] Unifier le parcours progressif Étapes 0 → 4 dans la MCP App (dialogue direct avec la conversation Antigravity via `sendMessage`, sans copier-coller).
+- [x] Conserver l'extension `.vsix` dédiée aux avantages éditeur natifs (`StatusBar`, `Diagnostics`, `Hover`, `vscode.git`, `launch.json`) en parallèle de la MCP App pendant la validation terrain (Option A).
