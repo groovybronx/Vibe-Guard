@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { STACK_PROFILES } from '../stacks/stackRegistry';
 import {
   buildManagedSection,
+  buildPolyglotProjectContext,
   detectProjectContextFromPackageJson,
   hasSyncChanges,
   mergeAgentsMarkdown,
@@ -88,5 +90,38 @@ describe('agentsSync', () => {
     expect(hasSyncChanges(null, generated)).toBe(true);
     expect(hasSyncChanges(generated, generated)).toBe(false);
     expect(hasSyncChanges(`${generated}\n# extra`, generated)).toBe(true);
+  });
+
+  it('builds polyglot project context for non-Node and mixed workspaces', () => {
+    const pythonOnly = buildPolyglotProjectContext(
+      { primary: STACK_PROFILES.python, all: [STACK_PROFILES.python], isPolyglot: false },
+      null,
+      'fastapi-service',
+    );
+    expect(pythonOnly.projectName).toBe('fastapi-service');
+    expect(pythonOnly.stackLabels).toEqual(['Python']);
+    expect(pythonOnly.validationCommands).toEqual(['ruff check .', 'pytest']);
+
+    const mixed = buildPolyglotProjectContext(
+      {
+        primary: STACK_PROFILES.node,
+        all: [STACK_PROFILES.node, STACK_PROFILES.go],
+        isPolyglot: true,
+      },
+      JSON.stringify({
+        name: 'hybrid-app',
+        scripts: { typecheck: 'tsc --noEmit', test: 'vitest run' },
+        dependencies: { next: '^15.0.0' },
+      }),
+      'fallback',
+    );
+    expect(mixed.projectName).toBe('hybrid-app');
+    expect(mixed.stackLabels).toEqual(['Next.js', 'Go']);
+    expect(mixed.validationCommands).toEqual([
+      'npm run typecheck',
+      'npm run test',
+      'go vet ./...',
+      'go test ./...',
+    ]);
   });
 });

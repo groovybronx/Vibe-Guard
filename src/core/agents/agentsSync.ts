@@ -1,3 +1,4 @@
+import type { DetectedWorkspaceStacks, StackId } from '../stacks/stackRegistry';
 import type { RecommendedRule, TrackerLocale } from './ruleTracker';
 
 export const VIBEGUARD_START_MARKER = '<!-- VIBEGUARD:START -->';
@@ -34,6 +35,56 @@ const STACK_DETECTORS: ReadonlyArray<{ pkg: string; label: string }> = [
 ];
 
 const VALIDATION_SCRIPT_KEYS = ['typecheck', 'lint', 'test', 'build'] as const;
+
+const STACK_VALIDATION_COMMANDS: Record<StackId, readonly string[]> = {
+  node: [],
+  python: ['ruff check .', 'pytest'],
+  go: ['go vet ./...', 'go test ./...'],
+  rust: ['cargo clippy', 'cargo test'],
+  php: ['composer test'],
+  dart: ['dart analyze', 'dart test'],
+  dotnet: ['dotnet build', 'dotnet test'],
+  java: ['./mvnw test'],
+  generic: [],
+};
+
+/**
+ * Builds a polyglot ProjectContext by combining detected workspace stacks
+ * with package.json metadata when present.
+ */
+export function buildPolyglotProjectContext(
+  stacks: DetectedWorkspaceStacks,
+  packageJsonContent: string | null,
+  fallbackName: string = 'Project',
+): ProjectContext {
+  const nodeContext = detectProjectContextFromPackageJson(packageJsonContent, fallbackName);
+  const stackLabels = [...nodeContext.stackLabels];
+  const validationCommands = [...nodeContext.validationCommands];
+  const seenCommands = new Set<string>(validationCommands);
+
+  for (const stack of stacks.all) {
+    if (stack.id === 'generic') {
+      continue;
+    }
+    if (stack.id !== 'node' || nodeContext.stackLabels.length === 0) {
+      if (!stackLabels.includes(stack.displayName)) {
+        stackLabels.push(stack.displayName);
+      }
+    }
+    for (const cmd of STACK_VALIDATION_COMMANDS[stack.id]) {
+      if (!seenCommands.has(cmd)) {
+        seenCommands.add(cmd);
+        validationCommands.push(cmd);
+      }
+    }
+  }
+
+  return {
+    projectName: nodeContext.projectName,
+    stackLabels,
+    validationCommands,
+  };
+}
 
 /**
  * Extracts project name, detected stack labels, and validation commands from package.json content.

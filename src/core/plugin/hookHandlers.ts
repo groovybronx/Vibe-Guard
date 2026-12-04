@@ -74,6 +74,7 @@ const CONFIG_ROOT_FILENAMES = new Set([
 ]);
 
 const DEFAULT_COOLDOWN_MS = 120_000;
+const DEFAULT_BRANCH_REMINDER_COOLDOWN_MS = 3_600_000;
 
 /**
  * Resolves the active workspace directory from an Antigravity hook stdin payload.
@@ -190,9 +191,10 @@ export async function handleSessionStart(
     `[VibeGuard] Workspace phase: ${health.phase} | Stack(s): ${stackNames} | Git: ${health.isGitRepo ? 'active' : 'not initialized'}`,
   ];
 
+  const planLabel = health.activePlanPath ? `Plan (${health.activePlanPath})` : 'PRD.md';
   if (health.prdProgress.total > 0) {
     lines.push(
-      `PRD.md progress: ${health.prdProgress.done}/${health.prdProgress.total} (${health.prdProgress.percent}%)${health.prdProgress.nextTask ? ` — Next task: "${health.prdProgress.nextTask}"` : ''}`,
+      `${planLabel} progress: ${health.prdProgress.done}/${health.prdProgress.total} (${health.prdProgress.percent}%)${health.prdProgress.nextTask ? ` — Next task: "${health.prdProgress.nextTask}"` : ''}`,
     );
   }
 
@@ -202,22 +204,15 @@ export async function handleSessionStart(
 
   if (health.phase === 'empty-folder' || health.phase === 'needs-kickoff') {
     lines.push(
-      'Guidance: If the user starts with a broad or vague idea, use the `vibeguard-kickoff` skill to frame PRD.md, ARCHITECTURE.md, and README.md before writing application code.',
+      'Guidance: If the user starts with a broad or vague idea, use the `vibeguard-kickoff` skill to frame PRD.md, ARCHITECTURE.md, README.md, and AGENTS.md before writing application code.',
     );
   } else if (health.prdProgress.total > 0 && health.prdProgress.done >= health.prdProgress.total) {
     lines.push(
-      'Guidance: PRD.md is 100% complete. Stay in maintenance mode or use `/plan` to add a new milestone to PRD.md before building major new features.',
-    );
-  } else if (
-    health.prdProgress.total > 0 &&
-    health.prdProgress.done >= health.prdProgress.total
-  ) {
-    lines.push(
-      'Guidance: PRD.md is 100% complete. Stay in maintenance mode or use `/plan` to add a new milestone to PRD.md before building major new features.',
+      'Guidance: Active plan is 100% complete. Stay in maintenance mode or use `/plan` to create a new plan under `docs/plan/` before building major new features.',
     );
   } else {
     lines.push(
-      'Guidance: Use `/plan` (and the `vibeguard-milestone` skill) before implementing the next PRD.md milestone, and keep PRD.md checkboxes updated.',
+      'Guidance: Use `/plan` (and the `vibeguard-milestone` skill) before implementing the next milestone, and keep your active plan (`docs/plan/` or `PRD.md`) checkboxes updated.',
     );
   }
 
@@ -232,6 +227,19 @@ export async function handleSessionStart(
   };
 }
 
+async function readCooldownState(stateFilePath: string): Promise<Record<string, number>> {
+  try {
+    const raw = await readFile(stateFilePath, 'utf8');
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, number>;
+    }
+  } catch {
+    // Missing or unreadable cooldown file simply starts fresh.
+  }
+  return {};
+}
+
 async function tryAutoSnapshotWithCooldown(
   workspaceRoot: string,
   cooldownMs: number,
@@ -239,19 +247,10 @@ async function tryAutoSnapshotWithCooldown(
   now: number,
 ): Promise<void> {
   try {
-    let lastByRoot: Record<string, number> = {};
-    try {
-      const raw = await readFile(stateFilePath, 'utf8');
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        lastByRoot = parsed as Record<string, number>;
-      }
-    } catch {
-      lastByRoot = {};
-    }
+    const lastByRoot = await readCooldownState(stateFilePath);
 
-    const lastAt = typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : 0;
-    if (now - lastAt < cooldownMs) {
+    const lastAt = typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : null;
+    if (lastAt !== null && now - lastAt < cooldownMs) {
       return;
     }
 
@@ -276,17 +275,51 @@ async function tryAutoSnapshotWithCooldown(
   }
 }
 
+async function checkDefaultBranchReminder(
+  workspaceRoot: string,
+  cooldownMs: number,
+  stateFilePath: string,
+  now: number,
+): Promise<string | null> {
+  try {
+    const lastByRoot = await readCooldownState(stateFilePath);
+    const lastAt = typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : null;
+    if (lastAt !== null && now - lastAt < cooldownMs) {
+      return null;
+    }
+
+    const git = new GitClient(workspaceRoot);
+    if (!(await git.isRepository()) || !(await git.hasRemoteOrigin())) {
+      return null;
+    }
+    const branch = await git.getCurrentBranch();
+    if (branch !== 'main' && branch !== 'master') {
+      return null;
+    }
+
+    lastByRoot[workspaceRoot] = now;
+    await writeFile(stateFilePath, JSON.stringify(lastByRoot), 'utf8');
+    return `VibeGuard: You are editing application code directly on \`${branch}\` while remote \`origin\` is configured. Consider creating a feature branch (e.g. \`feat/...\` via the \`vibeguard-git-flow\` skill), or approve to continue on \`${branch}\`.`;
+  } catch (error: unknown) {
+    process.stderr.write(`[VibeGuard] Branch check skipped: ${String(error)}\n`);
+    return null;
+  }
+}
+
 /**
  * Handles Antigravity `PreToolUse` hook:
  * - Guards destructive shell commands (`force_ask`)
  * - Reminds non-blockingly (`ask`) if writing code without a `PRD.md`
+ * - Reminds gently (`ask`, 1h cooldown) if editing code on `main`/`master` with `origin`
  * - Triggers cooldown-gated isolated Auto-Snapshot before code edits
  */
 export async function handlePreToolUse(
   input: PreToolUseInput,
   options?: {
     autoSnapshotCooldownMs?: number;
+    branchReminderCooldownMs?: number;
     stateFilePath?: string;
+    branchStateFilePath?: string;
     now?: number;
     dataDir?: string;
   },
@@ -309,16 +342,12 @@ export async function handlePreToolUse(
     const targetPath = String(args.Path ?? args.TargetFile ?? args.path ?? '');
     if (!isDocumentationOrConfigPath(targetPath)) {
       const health = await inspectWorkspaceDocHealth(workspaceRoot);
+      const now = options?.now ?? Date.now();
       const cooldownMs = options?.autoSnapshotCooldownMs ?? DEFAULT_COOLDOWN_MS;
       const stateFile =
         options?.stateFilePath ??
         path.join(process.env.PLUGIN_DATA || os.tmpdir(), 'vibeguard-autosnap-state.json');
-      await tryAutoSnapshotWithCooldown(
-        workspaceRoot,
-        cooldownMs,
-        stateFile,
-        options?.now ?? Date.now(),
-      );
+      await tryAutoSnapshotWithCooldown(workspaceRoot, cooldownMs, stateFile, now);
 
       if (health.docs['PRD.md'].status === 'missing') {
         return {
@@ -326,6 +355,21 @@ export async function handlePreToolUse(
           reason:
             'VibeGuard: No PRD.md found in this project yet. Run the `vibeguard-kickoff` skill to frame PRD.md and ARCHITECTURE.md first, or approve to proceed directly.',
         };
+      }
+
+      const branchCooldownMs =
+        options?.branchReminderCooldownMs ?? DEFAULT_BRANCH_REMINDER_COOLDOWN_MS;
+      const branchStateFile =
+        options?.branchStateFilePath ??
+        path.join(process.env.PLUGIN_DATA || os.tmpdir(), 'vibeguard-branch-reminder-state.json');
+      const branchWarning = await checkDefaultBranchReminder(
+        workspaceRoot,
+        branchCooldownMs,
+        branchStateFile,
+        now,
+      );
+      if (branchWarning) {
+        return { decision: 'ask', reason: branchWarning };
       }
     }
   }
@@ -366,10 +410,14 @@ export async function handleStop(
     return { decision: 'allow' };
   }
 
-  const prdTouched = dirtyFiles.some(
-    (file) => path.posix.basename(file.replace(/\\/g, '/')) === 'PRD.md',
-  );
-  if (prdTouched) {
+  const planOrPrdTouched = dirtyFiles.some((file) => {
+    const normalized = file.replace(/\\/g, '/');
+    return (
+      path.posix.basename(normalized) === 'PRD.md' ||
+      /docs\/plan\/[^/]+\/plan\.md$/.test(normalized)
+    );
+  });
+  if (planOrPrdTouched) {
     return { decision: 'allow' };
   }
 
@@ -379,10 +427,10 @@ export async function handleStop(
     health.prdProgress.total > 0 &&
     health.prdProgress.done < health.prdProgress.total
   ) {
+    const targetDoc = health.activePlanPath ?? 'PRD.md';
     return {
       decision: 'continue',
-      reason:
-        'VibeGuard Stop Check: Source files were modified. Before concluding, confirm relevant lint/typecheck/tests passed and update any completed milestone checkbox in PRD.md (and README.md if needed).',
+      reason: `VibeGuard Stop Check: Source files were modified. Before concluding, confirm relevant lint/typecheck/tests passed and update completed checkboxes in ${targetDoc} (plus README.md and AGENTS.md if needed).`,
     };
   }
 
