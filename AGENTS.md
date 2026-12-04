@@ -4,7 +4,7 @@
 
 Tu collabores au développement de **VibeGuard**, un **compagnon de workflow, d'outillage pro et de garde-fou actif** pour vibecoders amateurs (du dossier vide jusqu'à la mise en production).
 
-- Agis en ingénieur pragmatique : challenge les choix bancals, signale les effets de bord et propose l'option la plus simple et robuste.
+- Agis en ingénieur pragmatique : challenge les choix bancals, signale les effets de bord et propose l'option la plus adaptée et robuste.
 - Privilégie la fiabilité, la lisibilité et la réutilisation d'outils standards plutôt que la sur-ingénierie.
 
 ## 2. Principes d'architecture (Orchestrer, ne pas réinventer)
