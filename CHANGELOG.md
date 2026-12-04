@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.12.0...vibeguard-antigravity-v0.13.0) (2026-12-04)
+
+
+### Features
+
+* **plugin:** implement Jalon 7 doc standards, polyglot AGENTS.md, git-flow & security-review skills ([#8](https://github.com/groovybronx/Vibe-Guard/issues/8)) ([3eaf36a](https://github.com/groovybronx/Vibe-Guard/commit/3eaf36af873c91261da9cdf3f412135ed0fedc52))
+
 ## [0.12.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.11.1...vibeguard-antigravity-v0.12.0) (2026-12-03)
 
 ### Features
