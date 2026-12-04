@@ -2,7 +2,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { evaluateDocContentStatus, inspectWorkspaceDocHealth, parsePrdProgress } from './docHealth';
+import {
+  evaluateDocContentStatus,
+  inspectWorkspaceDocHealth,
+  parsePrdProgress,
+  validateDocStructure,
+} from './docHealth';
 
 describe('docHealth', () => {
   it('parses PRD.md milestones, completion percentage, and next pending task', () => {
@@ -87,5 +92,70 @@ describe('docHealth', () => {
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('prioritizes docs/plan/*/plan.md over PRD.md and falls back cleanly', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-dochealth-plan-'));
+    try {
+      await mkdir(path.join(tmpDir, '.git'), { recursive: true });
+      await writeFile(path.join(tmpDir, '.editorconfig'), 'root = true\n', 'utf8');
+      await writeFile(path.join(tmpDir, 'lefthook.yml'), 'pre-commit:\n', 'utf8');
+      await writeFile(
+        path.join(tmpDir, 'PRD.md'),
+        '# Demo PRD\n\n## Vision\n- [x] Legacy item\n\nDetailed product framing text here.\n',
+        'utf8',
+      );
+
+      const fallbackHealth = await inspectWorkspaceDocHealth(tmpDir);
+      expect(fallbackHealth.activePlanPath).toBeNull();
+      expect(fallbackHealth.prdProgress.done).toBe(1);
+      expect(fallbackHealth.phase).toBe('ready-for-release');
+
+      await mkdir(path.join(tmpDir, 'docs', 'plan', '20261201-mvp'), { recursive: true });
+      await writeFile(
+        path.join(tmpDir, 'docs', 'plan', '20261201-mvp', 'plan.md'),
+        '# Plan — MVP\n\n## Checklist\n- [x] Done step\n',
+        'utf8',
+      );
+
+      await mkdir(path.join(tmpDir, 'docs', 'plan', '20261204-auth'), { recursive: true });
+      await writeFile(
+        path.join(tmpDir, 'docs', 'plan', '20261204-auth', 'plan.md'),
+        '# Plan — Auth\n\n## Checklist\n- [x] Add schema\n- [ ] Add middleware\n',
+        'utf8',
+      );
+
+      const activePlanHealth = await inspectWorkspaceDocHealth(tmpDir);
+      expect(activePlanHealth.activePlanPath).toBe('docs/plan/20261204-auth/plan.md');
+      expect(activePlanHealth.prdProgress.total).toBe(2);
+      expect(activePlanHealth.prdProgress.done).toBe(1);
+      expect(activePlanHealth.prdProgress.nextTask).toBe('Add middleware');
+      expect(activePlanHealth.phase).toBe('in-progress');
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('validates structural section headings on ready docs', () => {
+    expect(validateDocStructure('PRD.md', null)).toEqual([]);
+    expect(validateDocStructure('PRD.md', '# Short\nTODO\n')).toEqual([]);
+    expect(
+      validateDocStructure(
+        'PRD.md',
+        '# PRD\n\nOnly top-level heading with enough characters to be considered ready in length.\nLine 3 here.\n',
+      ),
+    ).toEqual(['missing-section-headings']);
+    expect(
+      validateDocStructure(
+        'PRD.md',
+        '# PRD\n\n## 1. Problem\nClear problem statement.\n\n## 2. Requirements\n- REQ-01\n',
+      ),
+    ).toEqual([]);
+    expect(
+      validateDocStructure(
+        'AGENTS.md',
+        '# AGENTS.md\n\n## 1. Mission\nCollaborate pragmatically on this project.\n',
+      ),
+    ).toEqual([]);
   });
 });

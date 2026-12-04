@@ -1,4 +1,4 @@
-import { access, readFile } from 'node:fs/promises';
+import { access, readdir, readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { hasLefthookConfig } from '../setup/hooksGuard';
 import { hasWorkspaceQualityBaseline } from '../setup/workspaceQuality';
@@ -28,6 +28,7 @@ export interface DocFileHealth {
   fileName: TrackedDocFileName;
   status: DocStatus;
   lineCount: number;
+  structureWarnings?: string[];
 }
 
 export type ProjectPhase =
@@ -41,6 +42,7 @@ export interface WorkspaceDocHealth {
   stacks: DetectedWorkspaceStacks;
   docs: Record<TrackedDocFileName, DocFileHealth>;
   prdProgress: PrdProgress;
+  activePlanPath?: string | null;
 }
 
 const HEADING_REGEX = /^#{2,3}\s+(.+)$/;
@@ -135,6 +137,68 @@ export function evaluateDocContentStatus(content: string | null): DocStatus {
   return 'ready';
 }
 
+const SECTION_HEADING_REGEX = /^##\s+\S/m;
+const STRUCTURED_DOC_FILES = new Set<TrackedDocFileName>([
+  'PRD.md',
+  'ARCHITECTURE.md',
+  'README.md',
+  'AGENTS.md',
+]);
+
+/**
+ * Validates the structural completeness of a tracked documentation file when its status is `ready`.
+ */
+export function validateDocStructure(
+  fileName: TrackedDocFileName,
+  content: string | null,
+): string[] {
+  if (content === null || evaluateDocContentStatus(content) !== 'ready') {
+    return [];
+  }
+  const warnings: string[] = [];
+  if (STRUCTURED_DOC_FILES.has(fileName) && !SECTION_HEADING_REGEX.test(content)) {
+    warnings.push('missing-section-headings');
+  }
+  return warnings;
+}
+
+async function findActivePlan(
+  workspaceRoot: string,
+): Promise<{ relativePath: string; progress: PrdProgress } | null> {
+  const planRoot = path.join(workspaceRoot, 'docs', 'plan');
+  let entries;
+  try {
+    entries = await readdir(planRoot, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+
+  const dirs = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((a, b) => b.localeCompare(a));
+
+  let latestPlan: { relativePath: string; progress: PrdProgress } | null = null;
+
+  for (const dirName of dirs) {
+    const planFilePath = path.join(planRoot, dirName, 'plan.md');
+    const content = await readOptionalFile(planFilePath);
+    if (content === null) {
+      continue;
+    }
+    const relativePath = `docs/plan/${dirName}/plan.md`;
+    const progress = parsePrdProgress(content);
+    if (latestPlan === null) {
+      latestPlan = { relativePath, progress };
+    }
+    if (progress.total > 0 && progress.done < progress.total) {
+      return { relativePath, progress };
+    }
+  }
+
+  return latestPlan;
+}
+
 async function readOptionalFile(filePath: string): Promise<string | null> {
   try {
     return await readFile(filePath, 'utf8');
@@ -167,13 +231,15 @@ export async function inspectWorkspaceDocHealth(
     'CHANGELOG.md',
   ];
 
-  const [docContents, isGitRepo, hasEditorConfig, hasLefthook, stacks] = await Promise.all([
-    Promise.all(docNames.map((name) => readOptionalFile(path.join(workspaceRoot, name)))),
-    pathExists(path.join(workspaceRoot, '.git')),
-    hasWorkspaceQualityBaseline(workspaceRoot),
-    hasLefthookConfig(workspaceRoot),
-    detectWorkspaceStacks(workspaceRoot),
-  ]);
+  const [docContents, isGitRepo, hasEditorConfig, hasLefthook, stacks, activePlan] =
+    await Promise.all([
+      Promise.all(docNames.map((name) => readOptionalFile(path.join(workspaceRoot, name)))),
+      pathExists(path.join(workspaceRoot, '.git')),
+      hasWorkspaceQualityBaseline(workspaceRoot),
+      hasLefthookConfig(workspaceRoot),
+      detectWorkspaceStacks(workspaceRoot),
+      findActivePlan(workspaceRoot),
+    ]);
 
   const docs = {} as Record<TrackedDocFileName, DocFileHealth>;
   for (let i = 0; i < docNames.length; i += 1) {
@@ -183,11 +249,13 @@ export async function inspectWorkspaceDocHealth(
       fileName,
       status: evaluateDocContentStatus(content),
       lineCount: content === null ? 0 : content.split(/\r?\n/).length,
+      structureWarnings: validateDocStructure(fileName, content),
     };
   }
 
   const prdContent = docContents[0] ?? '';
-  const prdProgress = parsePrdProgress(prdContent);
+  const prdProgress = activePlan ? activePlan.progress : parsePrdProgress(prdContent);
+  const activePlanPath = activePlan ? activePlan.relativePath : null;
 
   let phase: ProjectPhase;
   if (!isGitRepo && docs['PRD.md'].status === 'missing' && stacks.primary.id === 'generic') {
@@ -210,5 +278,6 @@ export async function inspectWorkspaceDocHealth(
     stacks,
     docs,
     prdProgress,
+    activePlanPath,
   };
 }

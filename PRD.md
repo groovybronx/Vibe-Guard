@@ -109,10 +109,10 @@ src/
 
 ### Jalon 7 — Standards documentaires, `AGENTS.md` & Skill Git/Release Flow
 
-- [ ] Définir des templates / schémas Markdown canoniques pour `PRD.md` (jalons `- [ ]` obligatoires), `ARCHITECTURE.md`, `README.md` et `AGENTS.md` dans `plugin/skills/vibeguard-kickoff/SKILL.md` avec validation structurelle minimale dans `src/core/docs/docHealth.ts`.
-- [ ] Maintenir `AGENTS.md` synchronisé au même titre que `PRD.md`, `ARCHITECTURE.md` et `README.md` (`vibeguard-kickoff`, `vibeguard-milestone`, hook `Stop` dans `src/core/plugin/hookHandlers.ts`) et rendre `src/core/agents/agentsSync.ts` polyglotte via `StackProfile`.
-- [ ] Créer un skill dédié `vibeguard-git-flow` (`plugin/skills/`, `plugin/rules/AGENTS.md`, rappel doux `PreToolUse` si édition directe sur `main` avec remote `origin`) couvrant le choix du préfixe de branche selon l'action (`feat/`, `fix/`, `debug/`, `docs/`, `refactor/`, `chore/`), les bonnes pratiques Conventional Commits / `release-please`, les PR, le Squash & Merge et la resynchronisation locale post-merge.
-- [ ] Créer un skill léger `vibeguard-security-review` (`plugin/skills/`) ciblant les angles morts BaaS/API avant PR ou mise en prod (Supabase RLS, IDOR/ownership sur routes mutatives, validation d'entrées Zod, signature webhooks Stripe) tout en restant un rail léger et transparent.
+- [x] Définir des templates / schémas Markdown canoniques pour `PRD.md` (jalons `- [ ]` obligatoires), `ARCHITECTURE.md`, `README.md` et `AGENTS.md` dans `plugin/skills/vibeguard-kickoff/SKILL.md` avec validation structurelle minimale dans `src/core/docs/docHealth.ts`.
+- [x] Maintenir `AGENTS.md` synchronisé au même titre que `PRD.md`, `ARCHITECTURE.md` et `README.md` (`vibeguard-kickoff`, `vibeguard-milestone`, hook `Stop` dans `src/core/plugin/hookHandlers.ts`) et rendre `src/core/agents/agentsSync.ts` polyglotte via `StackProfile`.
+- [x] Créer un skill dédié `vibeguard-git-flow` (`plugin/skills/`, `plugin/rules/AGENTS.md`, rappel doux `PreToolUse` si édition directe sur `main` avec remote `origin`) couvrant le choix du préfixe de branche selon l'action (`feat/`, `fix/`, `debug/`, `docs/`, `refactor/`, `chore/`), les bonnes pratiques Conventional Commits / `release-please`, les PR, le Squash & Merge et la resynchronisation locale post-merge.
+- [x] Créer un skill léger `vibeguard-security-review` (`plugin/skills/`) ciblant les angles morts BaaS/API avant PR ou mise en prod (Supabase RLS, IDOR/ownership sur routes mutatives, validation d'entrées Zod, signature webhooks Stripe) tout en restant un rail léger et transparent.
 
 ### Jalon 8 — CI/CD sans doublons, Hygiène & Rebranding OneVibe
 

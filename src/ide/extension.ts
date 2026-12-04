@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 import {
   buildManagedSection,
-  detectProjectContextFromPackageJson,
+  buildPolyglotProjectContext,
   hasSyncChanges,
   mergeAgentsMarkdown,
   VIBEGUARD_START_MARKER,
@@ -987,13 +987,15 @@ export function activate(context: vscode.ExtensionContext): void {
         const agentsPath = path.join(workspaceRoot, 'AGENTS.md');
         const pkgPath = path.join(workspaceRoot, 'package.json');
 
-        const [existingContent, pkgContent] = await Promise.all([
+        const [existingContent, pkgContent, stacks] = await Promise.all([
           readFile(agentsPath, 'utf8').catch(() => null),
           readFile(pkgPath, 'utf8').catch(() => null),
+          detectWorkspaceStacks(workspaceRoot),
         ]);
 
         const locale: 'en' | 'fr' = getLocale() === 'fr' ? 'fr' : 'en';
-        const projectContext = detectProjectContextFromPackageJson(
+        const projectContext = buildPolyglotProjectContext(
+          stacks,
           pkgContent,
           path.basename(workspaceRoot),
         );

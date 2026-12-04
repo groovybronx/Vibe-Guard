@@ -186,6 +186,18 @@ export class GitClient {
   }
 
   /**
+   * Returns the current branch name, or `null` when detached or not a Git repo.
+   */
+  public async getCurrentBranch(): Promise<string | null> {
+    const result = await this.run(['rev-parse', '--abbrev-ref', 'HEAD']);
+    if (!result.ok) {
+      return null;
+    }
+    const branch = result.stdout.trim();
+    return branch.length > 0 && branch !== 'HEAD' ? branch : null;
+  }
+
+  /**
    * Returns the configured `origin` remote URL, or `null` if absent.
    */
   public async getRemoteOriginUrl(): Promise<string | null> {

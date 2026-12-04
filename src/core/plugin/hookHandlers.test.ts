@@ -134,4 +134,70 @@ describe('hookHandlers', () => {
     expect(registry.activeWorkspace).toBe(path.resolve(tempDir));
     expect(registry.recentWorkspaces).toContain(path.resolve(tempDir));
   });
+
+  it('reminds gently with cooldown when editing code on main with remote origin', async () => {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.email', 'test@vibeguard.dev'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.name', 'VibeGuard Test'], { cwd: tempDir });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: tempDir });
+    execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/example/demo.git'], {
+      cwd: tempDir,
+    });
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## MVP\n- [ ] Build core\n\nDetailed scope for the app.\n',
+      'utf8',
+    );
+    execFileSync('git', ['add', '-A'], { cwd: tempDir });
+    execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+    const branchStateFilePath = path.join(tempDir, 'branch-state.json');
+    const snapStateFilePath = path.join(tempDir, 'snap-state.json');
+
+    const firstEdit = await handlePreToolUse(
+      {
+        cwd: tempDir,
+        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
+      },
+      {
+        branchStateFilePath,
+        stateFilePath: snapStateFilePath,
+        branchReminderCooldownMs: 3_600_000,
+        now: 1_000_000,
+      },
+    );
+    expect(firstEdit.decision).toBe('ask');
+    expect(firstEdit.reason).toContain('vibeguard-git-flow');
+
+    // Within cooldown: should allow without nagging
+    const secondEdit = await handlePreToolUse(
+      {
+        cwd: tempDir,
+        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
+      },
+      {
+        branchStateFilePath,
+        stateFilePath: snapStateFilePath,
+        branchReminderCooldownMs: 3_600_000,
+        now: 1_100_000,
+      },
+    );
+    expect(secondEdit.decision).toBe('allow');
+
+    // On a feature branch: should allow even after cooldown
+    execFileSync('git', ['checkout', '-b', 'feat/auth'], { cwd: tempDir });
+    const featureBranchEdit = await handlePreToolUse(
+      {
+        cwd: tempDir,
+        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
+      },
+      {
+        branchStateFilePath,
+        stateFilePath: snapStateFilePath,
+        branchReminderCooldownMs: 3_600_000,
+        now: 10_000_000,
+      },
+    );
+    expect(featureBranchEdit.decision).toBe('allow');
+  });
 });
