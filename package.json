@@ -223,9 +223,12 @@
     }
   },
   "scripts": {
-    "build": "esbuild src/ide/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap && npm run build:plugin && npm run build:mcp",
+    "dev": "npm run build:web && node dist/web-server.cjs",
+    "start": "node dist/web-server.cjs",
+    "build": "esbuild src/ide/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap && npm run build:plugin && npm run build:mcp && npm run build:web",
     "build:plugin": "esbuild src/plugin/hookRunner.ts --bundle --outfile=plugin/dist/hook-runner.cjs --format=cjs --platform=node --sourcemap",
     "build:mcp": "esbuild src/plugin/mcp/mcpServer.ts --bundle --outfile=plugin/dist/mcp-server.cjs --format=cjs --platform=node --sourcemap && node scripts/build-mcp-app.mjs",
+    "build:web": "esbuild src/web/server.ts --bundle --outfile=dist/web-server.cjs --format=cjs --platform=node --sourcemap",
     "watch": "npm run build -- --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -254,7 +257,8 @@
   },
   "overrides": {
     "@vscode/vsce": {
-      "glob": "^14.0.6"
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.8"
     },
     "glob": {
       "minimatch": "^11.0.8"

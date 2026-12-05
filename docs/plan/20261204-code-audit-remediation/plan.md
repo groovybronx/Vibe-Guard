@@ -57,14 +57,14 @@
 
 ### Scoped Tasks
 
-- [ ] **2.1 Fix `hooksGuard.ts` YAML escaping & Windows/Node binary guard** (`src/core/setup/hooksGuard.ts`, `src/core/stacks/stackRegistry.ts`)
+- [x] **2.1 Fix `hooksGuard.ts` YAML escaping & Windows/Node binary guard** (`src/core/setup/hooksGuard.ts`, `src/core/stacks/stackRegistry.ts`)
   - Scope: `wrapCommandWithBinaryGuard` (lines 100-108), `buildLefthookConfig` (lines 115-165), `STACK_PROFILES.nodejs` (`node-eslint`, `node-prettier`).
   - Change: Properly escape backslashes before double-quotes in YAML (`\` → `\\`, `"` → `\"`) or use YAML literal/single-quoted blocks; sanitize interpolated binary/hint strings; check `./node_modules/.bin/<tool>` (or `.cmd` on `win32`) for `eslint`/`prettier` instead of `command -v npx` alone, and support cross-platform execution without assuming POSIX `sh -c` on `win32`.
-- [ ] **2.2 Centralize safe FS helpers & eliminate `ENOENT`-masking `catch` blocks** (`src/core/fs/fsHelpers.ts` + `envGuard.ts`, `gitignoreGenerator.ts`, `workspaceQuality.ts`, `setupGuard.ts`, `hooksGuard.ts`, `githubWorkflow.ts`, `debugConfig.ts`, `cockpitService.ts`, `docHealth.ts`)
+- [x] **2.2 Centralize safe FS helpers & eliminate `ENOENT`-masking `catch` blocks** (`src/core/fs/fsHelpers.ts` + `envGuard.ts`, `gitignoreGenerator.ts`, `workspaceQuality.ts`, `setupGuard.ts`, `hooksGuard.ts`, `githubWorkflow.ts`, `debugConfig.ts`, `cockpitService.ts`, `docHealth.ts`)
   - Scope: Replace the 7 duplicate `fileExists`/`pathExists` helpers and all `readFile().catch(() => null)` blocks with `readFileIfExists(path)` that returns `null` **only** on `ENOENT` and rethrows `EACCES`/`EISDIR`/`EBUSY`.
-- [ ] **2.3 Unify stack detection on `stackRegistry.ts` & fix `releaseGuard` / `debugConfig` / `githubWorkflow`** (`src/core/stacks/stackRegistry.ts`, `src/core/release/releaseGuard.ts`, `src/core/setup/debugConfig.ts`, `src/core/setup/githubWorkflow.ts`)
+- [x] **2.3 Unify stack detection on `stackRegistry.ts` & fix `releaseGuard` / `debugConfig` / `githubWorkflow`** (`src/core/stacks/stackRegistry.ts`, `src/core/release/releaseGuard.ts`, `src/core/setup/debugConfig.ts`, `src/core/setup/githubWorkflow.ts`)
   - Scope: Consume `StackProfile.releasePleaseType` in `releaseGuard.ts`; route `debugConfig.ts` stack detection through `detectWorkspaceStacks`; align `githubWorkflow.ts` (`hasGithubWorkflow` checking actual CI workflows vs `release-please.yml`, installing Python `requirements.txt`/`pyproject.toml` before `pytest`, aligning PHP tooling with `stackRegistry.ts`, deduplicating Node PM steps).
-- [ ] **2.4 Fix `workspaceQuality.ts` JSONC, `setupGuard.ts` / `envGuard.ts` `.gitignore`, and `docHealth.ts` parsing** (`workspaceQuality.ts`, `setupGuard.ts`, `envGuard.ts`, `docHealth.ts`)
+- [x] **2.4 Fix `workspaceQuality.ts` JSONC, `setupGuard.ts` / `envGuard.ts` `.gitignore`, and `docHealth.ts` parsing** (`workspaceQuality.ts`, `setupGuard.ts`, `envGuard.ts`, `docHealth.ts`)
   - Scope: Strip JSONC comments/trailing commas before `JSON.parse` in `mergeVscodeSettings` / `mergeVscodeExtensions`; handle `.env*` negations (`!.env`) and redundant `.env.*` appends in `setupGuard.ts` / `envGuard.ts`; ignore fenced code blocks in `parsePrdProgress`, sort `YYYYMMDD-*` plans properly in `findActivePlan`, and either consume or remove `structureWarnings`.
 
 ---
@@ -81,12 +81,12 @@
 
 ### Scoped Tasks
 
-- [ ] **3.1 Fix hook state races & `PLUGIN_DATA` resolution** (`src/core/plugin/hookHandlers.ts`, `src/core/plugin/workspaceStore.ts`)
+- [x] **3.1 Fix hook state races & `PLUGIN_DATA` resolution** (`src/core/plugin/hookHandlers.ts`, `src/core/plugin/workspaceStore.ts`)
   - Scope: `resolvePluginDataDir` usage in `handlePreToolUse` (lines 349, 364), atomic write (`writeFile` temp + `rename`) + lockfile/retry on `workspaces.json`, `vibeguard-autosnap-state.json`, `vibeguard-branch-reminder-state.json`; fix `isDocumentationOrConfigPath('')` returning `true` when path is missing; broaden `isDestructiveShellCommand` for `rm -r -f .git`.
-- [ ] **3.2 Harden `githubSecurity.ts`** (`src/core/github/githubSecurity.ts`)
+- [x] **3.2 Harden `githubSecurity.ts`** (`src/core/github/githubSecurity.ts`)
   - Scope: `createGhCliTransport` (lines 356-397) and `parseGithubOwnerRepo` (lines 65-77), `configureGithubRepoSecurity` (lines 241-268).
   - Change: Attach `child.stdin.on('error', ...)` to prevent unhandled `EPIPE`; parse the final HTTP response block on redirects; pass `--` before `endpoint`; anchor `github.com` host matching in `parseGithubOwnerRepo`; handle ruleset pagination / non-silent JSON parse errors.
-- [ ] **3.3 Harden `mcpServer.ts` & complete `cockpitService.ts` parity** (`src/plugin/mcp/mcpServer.ts`, `src/core/cockpit/cockpitService.ts`, `src/plugin/mcp/app/cockpitApp.ts`)
+- [x] **3.3 Harden `mcpServer.ts` & complete `cockpitService.ts` parity** (`src/plugin/mcp/mcpServer.ts`, `src/core/cockpit/cockpitService.ts`, `src/plugin/mcp/app/cockpitApp.ts`)
   - Scope: Validate `workspacePath` in `mcpServer.ts` against `mcpRoots` or registered workspaces (or require explicit confirmation/allowlist); replace hardcoded `criticalSecretsCount: 0` / `pendingAgentsRuleCount: 0` in `cockpitService.ts` with real Radar + `ruleTracker` counts; reuse `inspectReleaseSetup` and detect real default branch in `setupRelease`; reuse `detectExternalTools` in `buildUnresolvedSnapshot` (no hardcoded `brew install`); fix Windows/Linux path formatting in `cockpitApp.ts`; remove dead `setupActions` if unused.
 
 ---
@@ -103,9 +103,9 @@
 
 ### Scoped Tasks
 
-- [ ] **4.1 Harden `analyzer.ts` & Radar rules** (`analyzer.ts`, `clientEnvExposure.ts`, `costLoops.ts`)
+- [x] **4.1 Harden `analyzer.ts` & Radar rules** (`analyzer.ts`, `clientEnvExposure.ts`, `costLoops.ts`)
   - Scope: Log/surface rule errors in `analyzeDocument` and handle `EACCES`/`ENOENT` per-directory in `collectWorkspaceRadarFiles`; add `/g` loop + bracket/destructuring support in `clientEnvExposure.ts`; add early-exit flag in `costLoops.ts` AST walker and support `OptionalCallExpression` / `OptionalMemberExpression` + `useEffect(fn, undefined)`.
-- [ ] **4.2 Fix `ruleTracker.ts` & `agentsSync.ts`** (`ruleTracker.ts`, `agentsSync.ts`)
+- [x] **4.2 Fix `ruleTracker.ts` & `agentsSync.ts`** (`ruleTracker.ts`, `agentsSync.ts`)
   - Scope: Group by `template.id` and sum counts _before_ checking `effectiveThreshold` in `deriveRecommendedRules`; validate `package.json` shape (`typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)`) and distinguish `ENOENT` vs parse errors; preserve CRLF line endings and avoid daily date churn in `hasSyncChanges`.
 
 ---
@@ -122,9 +122,9 @@
 
 ### Scoped Tasks
 
-- [ ] **5.1 Fix `extension.ts` Radar/BlastRadius/Lifecycle bugs** (`src/ide/extension.ts`, `src/ide/ui/dashboardViewProvider.ts`)
+- [x] **5.1 Fix `extension.ts` Radar/BlastRadius/Lifecycle bugs** (`src/ide/extension.ts`, `src/ide/ui/dashboardViewProvider.ts`)
   - Scope: Filter `runRadarForDocument` with `shouldIgnoreUri(document.uri, workspaceRoot)`; clear diagnostics & debounce timers on `onDidCloseTextDocument`; add sequence counter/mutex to `refreshBlastRadius()`; dispose per-view listeners inside `onDidDispose` in `DashboardViewProvider`; remove duplicate `outputChannel.dispose()` in `deactivate()`.
-- [ ] **5.2 Decompose `extension.ts` & delegate Setup/Release/Quality to `cockpitService.ts`** (`src/ide/extension.ts` → `src/ide/commands/*`)
+- [x] **5.2 Decompose `extension.ts` & delegate Setup/Release/Quality to `cockpitService.ts`** (`src/ide/extension.ts` → `src/ide/commands/*`)
   - Scope: Extract the 18 command registrations into domain command modules; route `setupRelease`, `setupLefthook`, `applyQuality`, `initGit`, `protectEnv` through `cockpitService.ts`; deduplicate `initGithubRepo` / `configureGithubSecurity` auth/security flow; remove dead `setupActions` & unused CSS classes in `dashboardModel.ts` / `dashboardViewProvider.ts`.
 
 ---
@@ -135,9 +135,9 @@
 
 ### Scoped Tasks
 
-- [ ] **6.1 Fix `.github/workflows/release.yml` & rationalize `ci.yml`**
+- [x] **6.1 Fix `.github/workflows/release.yml` & rationalize `ci.yml`**
   - Scope: `.github/workflows/release.yml` (match `vibeguard-antigravity-v*` tags), `.github/workflows/ci.yml` (avoid duplicate runs on internal PRs via `concurrency` + branch filters, add `npm audit --audit-level=high` and `npx vsce package --out /tmp/test.vsix` check).
-- [ ] **6.2 Clean `.vscodeignore` & workspace hygiene**
+- [x] **6.2 Clean `.vscodeignore` & workspace hygiene**
   - Scope: `.vscodeignore` (exclude `doc/`, `.github/`, `scripts/`, `release-please-config.json`, `.release-please-manifest.json`, `CHANGELOG.md` if unneeded, `*.vsix`); verify via `npx vsce ls`.
 
 ---

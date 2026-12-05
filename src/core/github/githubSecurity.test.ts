@@ -4,11 +4,12 @@ import {
   buildDependabotConfig,
   configureGithubRepoSecurity,
   type GithubApiTransport,
+  parseGhCliHttpOutput,
   parseGithubOwnerRepo,
 } from './githubSecurity';
 
 describe('githubSecurity', () => {
-  it('parses HTTPS and SSH GitHub remote URLs', () => {
+  it('parses HTTPS and SSH GitHub remote URLs and rejects lookalike hosts', () => {
     expect(parseGithubOwnerRepo('https://github.com/groovybronx/Vibe-Guard.git')).toEqual({
       owner: 'groovybronx',
       repo: 'Vibe-Guard',
@@ -18,6 +19,27 @@ describe('githubSecurity', () => {
       repo: 'Vibe-Guard',
     });
     expect(parseGithubOwnerRepo('https://gitlab.com/user/repo.git')).toBeNull();
+    expect(parseGithubOwnerRepo('https://evil-github.com/user/repo.git')).toBeNull();
+    expect(parseGithubOwnerRepo('https://attacker.com/github.com/user/repo.git')).toBeNull();
+    expect(parseGithubOwnerRepo('https://github.com/../etc')).toBeNull();
+  });
+
+  it('parses final HTTP status and body across gh api redirect response blocks', () => {
+    const redirected = [
+      'HTTP/1.1 301 Moved Permanently',
+      'Location: https://api.github.com/repositories/123',
+      '',
+      'HTTP/2 200 ',
+      'Content-Type: application/json',
+      '',
+      '{"id":123,"ok":true}',
+    ].join('\r\n');
+
+    expect(parseGhCliHttpOutput(redirected, '', 0)).toEqual({
+      status: 200,
+      ok: true,
+      bodyText: '{"id":123,"ok":true}',
+    });
   });
 
   it('builds polyglot dependabot.yml including github-actions and stack ecosystems', () => {
@@ -57,6 +79,59 @@ describe('githubSecurity', () => {
     const rulesetResult = second.results.find((r) => r.feature === 'defaultBranchRuleset');
     expect(rulesetResult?.status).toBe('already-enabled');
     expect(calls.filter((c) => c.startsWith('POST '))).toHaveLength(1);
+  });
+
+  it('paginates rulesets and reports malformed rulesets JSON instead of creating duplicates', async () => {
+    let postCalls = 0;
+    const pagedTransport: GithubApiTransport = {
+      async request(method, endpoint) {
+        if (method === 'GET' && endpoint.endsWith('/rulesets')) {
+          const page1 = Array.from({ length: 30 }, (_, idx) => ({ name: `other-${idx}` }));
+          return { status: 200, ok: true, bodyText: JSON.stringify(page1) };
+        }
+        if (method === 'GET' && endpoint.includes('/rulesets?page=2')) {
+          return {
+            status: 200,
+            ok: true,
+            bodyText: JSON.stringify([{ name: 'VibeGuard: Protect default branch' }]),
+          };
+        }
+        if (method === 'POST') {
+          postCalls += 1;
+        }
+        return { status: 204, ok: true, bodyText: '' };
+      },
+    };
+
+    const pagedReport = await configureGithubRepoSecurity(
+      { owner: 'alice', repo: 'many-rulesets' },
+      pagedTransport,
+    );
+    expect(pagedReport.results.find((r) => r.feature === 'defaultBranchRuleset')?.status).toBe(
+      'already-enabled',
+    );
+    expect(postCalls).toBe(0);
+
+    const badJsonTransport: GithubApiTransport = {
+      async request(method, endpoint) {
+        if (method === 'GET' && endpoint.endsWith('/rulesets')) {
+          return { status: 200, ok: true, bodyText: '{broken json' };
+        }
+        if (method === 'POST') {
+          postCalls += 1;
+        }
+        return { status: 204, ok: true, bodyText: '' };
+      },
+    };
+
+    const badJsonReport = await configureGithubRepoSecurity(
+      { owner: 'alice', repo: 'bad-json' },
+      badJsonTransport,
+    );
+    expect(badJsonReport.results.find((r) => r.feature === 'defaultBranchRuleset')?.status).toBe(
+      'failed',
+    );
+    expect(postCalls).toBe(0);
   });
 
   it('handles GitHub Free private repository 403 limits gracefully without throwing', async () => {

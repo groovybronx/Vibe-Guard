@@ -6,6 +6,7 @@ import { STACK_PROFILES } from '../stacks/stackRegistry';
 import {
   buildLefthookConfig,
   detectExternalTools,
+  escapeYamlDoubleQuoted,
   hasLefthookConfig,
   writeLefthookConfig,
 } from './hooksGuard';
@@ -21,12 +22,38 @@ describe('hooksGuard', () => {
     expect(yml).toContain('gitleaks protect --staged --redact');
     expect(yml).toContain('command -v gitleaks');
     expect(yml).toContain('node-eslint:');
+    expect(yml).toContain('./node_modules/.bin/eslint');
+    expect(yml).toContain('./node_modules/.bin/eslint.cmd');
     expect(yml).toContain('python-ruff-check:');
     expect(yml).toContain('go-fmt:');
     expect(yml).toContain('command -v ruff');
     expect(yml).toContain('command -v gofmt');
     expect(yml).toContain('conventional-commits:');
     expect(yml).toContain('feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert');
+  });
+
+  it('escapes backslashes before double quotes in YAML double-quoted scalars', () => {
+    expect(escapeYamlDoubleQuoted('echo "a\\b"')).toBe('echo \\"a\\\\b\\"');
+
+    const yml = buildLefthookConfig([
+      {
+        ...STACK_PROFILES.generic,
+        lefthookCommands: [
+          {
+            id: 'custom-lint',
+            glob: '*.{ts,tsx}',
+            requiredBinary: 'custom-tool',
+            runCommand: "custom-tool --msg 'it'\\''s \"ok\"'",
+            installHint: 'npm i -D custom-tool',
+          },
+        ],
+      },
+    ]);
+
+    expect(yml).toContain('custom-lint:');
+    // Inside YAML double quotes, `\'` from sh single-quote escaping must become `\\'`
+    expect(yml).toContain("\\\\'");
+    expect(yml).toContain('\\"ok\\"');
   });
 
   it('builds valid lefthook.yml for generic stack with only gitleaks and commit-msg', () => {

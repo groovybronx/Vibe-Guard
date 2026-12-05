@@ -36,7 +36,9 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function isCockpitSnapshot(value: unknown): value is CockpitUiState {
+function isCockpitSnapshot(
+  value: object | string | number | boolean | null | undefined,
+): value is CockpitUiState {
   return Boolean(
     value &&
     typeof value === 'object' &&
@@ -46,7 +48,9 @@ function isCockpitSnapshot(value: unknown): value is CockpitUiState {
   );
 }
 
-function isCockpitActionResult(value: unknown): value is CockpitActionUiResult {
+function isCockpitActionResult(
+  value: object | string | number | boolean | null | undefined,
+): value is CockpitActionUiResult {
   return Boolean(
     value &&
     typeof value === 'object' &&
@@ -60,11 +64,29 @@ function formatCompactPath(fullPath: string): string {
   if (!fullPath) {
     return 'No active workspace';
   }
-  const match = /^\/Users\/[^/]+(\/.*)$/.exec(fullPath);
-  if (match?.[1]) {
-    return `~${match[1]}`;
+  const normalized = fullPath.replace(/\\/g, '/');
+  const posixMatch = /^\/(?:Users|home)\/[^/]+(\/.*)?$/.exec(normalized);
+  if (posixMatch) {
+    return `~${posixMatch[1] ?? ''}`;
+  }
+  const winMatch = /^[A-Za-z]:\/Users\/[^/]+(\/.*)?$/i.exec(normalized);
+  if (winMatch) {
+    return `~${winMatch[1] ?? ''}`;
   }
   return fullPath;
+}
+
+function buildFileUri(workspaceRoot: string, fileName: string): string {
+  const normalizedRoot = workspaceRoot.replace(/\\/g, '/').replace(/\/+$/, '');
+  const normalizedFile = fileName.replace(/\\/g, '/').replace(/^\/+/, '');
+  const combined = `${normalizedRoot}/${normalizedFile}`;
+  const encodedPath = combined
+    .split('/')
+    .map((segment, index) =>
+      index === 0 && /^[A-Za-z]:$/.test(segment) ? segment : encodeURIComponent(segment),
+    )
+    .join('/');
+  return encodedPath.startsWith('/') ? `file://${encodedPath}` : `file:///${encodedPath}`;
 }
 
 function mapSetupTargetToMcpAction(target: SetupGuardActionTarget): string | null {
@@ -443,7 +465,7 @@ function bindListeners(snap: CockpitUiState): void {
       if (!fileName) {
         return;
       }
-      const uri = `file://${snap.workspaceRoot}/${fileName}`;
+      const uri = buildFileUri(snap.workspaceRoot, fileName);
       void app
         .request(
           {
@@ -484,12 +506,17 @@ async function refreshState(): Promise<void> {
       name: 'vibeguard_app_refresh',
       arguments: pinnedWorkspace ? { workspacePath: pinnedWorkspace } : {},
     });
-    if (isCockpitSnapshot(result.structuredContent)) {
+    if (
+      typeof result.structuredContent === 'object' &&
+      result.structuredContent !== null &&
+      isCockpitSnapshot(result.structuredContent)
+    ) {
       currentSnapshot = result.structuredContent;
       statusNotice = null;
     }
-  } catch (error: unknown) {
-    statusNotice = { text: `Refresh failed: ${String(error)}`, isError: true };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    statusNotice = { text: `Refresh failed: ${msg}`, isError: true };
   } finally {
     isBusy = false;
     render();
@@ -510,7 +537,11 @@ async function runAction(action: string): Promise<void> {
         action,
       },
     });
-    if (isCockpitActionResult(result.structuredContent)) {
+    if (
+      typeof result.structuredContent === 'object' &&
+      result.structuredContent !== null &&
+      isCockpitActionResult(result.structuredContent)
+    ) {
       currentSnapshot = result.structuredContent.snapshot;
       const warnSuffix =
         result.structuredContent.warnings && result.structuredContent.warnings.length > 0
@@ -521,8 +552,9 @@ async function runAction(action: string): Promise<void> {
         isError: !result.structuredContent.ok,
       };
     }
-  } catch (error: unknown) {
-    statusNotice = { text: `Action failed: ${String(error)}`, isError: true };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    statusNotice = { text: `Action failed: ${msg}`, isError: true };
   } finally {
     isBusy = false;
     render();
@@ -535,7 +567,11 @@ app.ontoolinput = () => {
 };
 
 app.ontoolresult = (result) => {
-  if (isCockpitSnapshot(result.structuredContent)) {
+  if (
+    typeof result.structuredContent === 'object' &&
+    result.structuredContent !== null &&
+    isCockpitSnapshot(result.structuredContent)
+  ) {
     currentSnapshot = result.structuredContent;
     render();
   }

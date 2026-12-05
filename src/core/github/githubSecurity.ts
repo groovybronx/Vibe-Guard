@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { fileExists } from '../fs/fsHelpers';
 import type { StackProfile } from '../stacks/stackRegistry';
 
 export interface GithubRepoTarget {
@@ -14,11 +15,16 @@ export interface GithubApiResponse {
   bodyText: string;
 }
 
+export type GithubJsonValue =
+  string | number | boolean | null | GithubJsonValue[] | { [key: string]: GithubJsonValue };
+
+export type GithubRequestBody = { [key: string]: GithubJsonValue };
+
 export interface GithubApiTransport {
   request(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH',
     endpoint: string,
-    body?: Record<string, unknown>,
+    body?: GithubRequestBody,
   ): Promise<GithubApiResponse>;
 }
 
@@ -48,32 +54,37 @@ export interface WriteDependabotResult {
   filePath: string;
 }
 
-const RULESET_NAME = 'VibeGuard: Protect default branch';
+interface RulesetSummary {
+  name?: string | number | boolean | null;
+}
 
-async function fileExists(filePath: string): Promise<boolean> {
-  try {
-    await access(filePath);
-    return true;
-  } catch {
-    return false;
-  }
+const RULESET_NAME = 'VibeGuard: Protect default branch';
+const HTTPS_OR_SSH_URL_GITHUB_REGEX =
+  /^(?:https?:\/\/|ssh:\/\/(?:[^@\s/]+@)?)github\.com[:/]([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i;
+const SCP_SSH_GITHUB_REGEX =
+  /^(?:[^@\s/:]+@)?github\.com:([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i;
+const MAX_RULESET_PAGES = 10;
+
+function formatErrorDetail(error: Error | string | number | boolean | null | undefined): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /**
- * Extracts `{ owner, repo }` from a GitHub HTTPS or SSH remote URL.
+ * Extracts `{ owner, repo }` from an anchored GitHub HTTPS or SSH remote URL.
+ * Rejects lookalike hosts (e.g. `evil-github.com`) and traversal segments (`.` / `..`).
  */
 export function parseGithubOwnerRepo(remoteUrl: string): GithubRepoTarget | null {
   const trimmed = remoteUrl.trim();
-  const match = /(?:github\.com[:/])([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i.exec(
-    trimmed,
-  );
+  const match = HTTPS_OR_SSH_URL_GITHUB_REGEX.exec(trimmed) ?? SCP_SSH_GITHUB_REGEX.exec(trimmed);
   if (!match?.[1] || !match[2]) {
     return null;
   }
-  return {
-    owner: match[1],
-    repo: match[2],
-  };
+  const owner = match[1];
+  const repo = match[2];
+  if (owner === '.' || owner === '..' || repo === '.' || repo === '..') {
+    return null;
+  }
+  return { owner, repo };
 }
 
 /**
@@ -166,6 +177,68 @@ function classifyPlanOrFailure(
   };
 }
 
+async function checkExistingVibeGuardRuleset(
+  baseRepo: string,
+  transport: GithubApiTransport,
+): Promise<
+  | { state: 'found' }
+  | { state: 'missing' }
+  | { state: 'skipped-plan-limit'; detail: string }
+  | { state: 'failed'; detail: string }
+> {
+  for (let page = 1; page <= MAX_RULESET_PAGES; page += 1) {
+    const endpoint =
+      page === 1 ? `${baseRepo}/rulesets` : `${baseRepo}/rulesets?page=${page}&per_page=100`;
+    const listRes = await transport.request('GET', endpoint);
+
+    if (listRes.status === 403 || listRes.status === 404) {
+      return {
+        state: 'skipped-plan-limit',
+        detail: `HTTP ${listRes.status} (Rulesets require public repo or GitHub Pro/Team)`,
+      };
+    }
+    if (!listRes.ok) {
+      return {
+        state: 'failed',
+        detail: `HTTP ${listRes.status}: ${listRes.bodyText.slice(0, 200)}`,
+      };
+    }
+
+    const trimmedBody = listRes.bodyText.trim();
+    if (trimmedBody.length === 0) {
+      return { state: 'missing' };
+    }
+
+    let parsed: RulesetSummary[];
+    try {
+      const candidate = JSON.parse(trimmedBody) as RulesetSummary[] | null;
+      if (!Array.isArray(candidate)) {
+        return {
+          state: 'failed',
+          detail: 'Unexpected non-array response from GitHub rulesets API',
+        };
+      }
+      parsed = candidate;
+    } catch (parseError) {
+      return {
+        state: 'failed',
+        detail: `Failed to parse GitHub rulesets JSON: ${formatErrorDetail(parseError as Error)}`,
+      };
+    }
+
+    if (parsed.some((item) => item && typeof item === 'object' && item.name === RULESET_NAME)) {
+      return { state: 'found' };
+    }
+
+    const expectedPageThreshold = page === 1 ? 30 : 100;
+    if (parsed.length < expectedPageThreshold) {
+      return { state: 'missing' };
+    }
+  }
+
+  return { state: 'missing' };
+}
+
 /**
  * Configures GitHub repository native security protections:
  * - Secret Scanning + Push Protection
@@ -190,11 +263,11 @@ export async function configureGithubRepoSecurity(
       },
     });
     results.push(classifyPlanOrFailure('secretScanningAndPushProtection', res));
-  } catch (error: unknown) {
+  } catch (error) {
     results.push({
       feature: 'secretScanningAndPushProtection',
       status: 'failed',
-      detail: String(error),
+      detail: formatErrorDetail(error as Error),
     });
   }
 
@@ -202,11 +275,11 @@ export async function configureGithubRepoSecurity(
   try {
     const res = await transport.request('PUT', `${baseRepo}/vulnerability-alerts`);
     results.push(classifyPlanOrFailure('dependabotAlerts', res));
-  } catch (error: unknown) {
+  } catch (error) {
     results.push({
       feature: 'dependabotAlerts',
       status: 'failed',
-      detail: String(error),
+      detail: formatErrorDetail(error as Error),
     });
   }
 
@@ -214,11 +287,11 @@ export async function configureGithubRepoSecurity(
   try {
     const res = await transport.request('PUT', `${baseRepo}/automated-security-fixes`);
     results.push(classifyPlanOrFailure('dependabotSecurityUpdates', res));
-  } catch (error: unknown) {
+  } catch (error) {
     results.push({
       feature: 'dependabotSecurityUpdates',
       status: 'failed',
-      detail: String(error),
+      detail: formatErrorDetail(error as Error),
     });
   }
 
@@ -228,76 +301,103 @@ export async function configureGithubRepoSecurity(
       state: 'configured',
     });
     results.push(classifyPlanOrFailure('codeqlDefaultSetup', res));
-  } catch (error: unknown) {
+  } catch (error) {
     results.push({
       feature: 'codeqlDefaultSetup',
       status: 'failed',
-      detail: String(error),
+      detail: formatErrorDetail(error as Error),
     });
   }
 
   // 5. Default Branch Ruleset (non_fast_forward + deletion, no forced PR review for solo builders)
   try {
-    const listRes = await transport.request('GET', `${baseRepo}/rulesets`);
-    if (listRes.status === 403 || listRes.status === 404) {
+    const existingCheck = await checkExistingVibeGuardRuleset(baseRepo, transport);
+    if (existingCheck.state === 'skipped-plan-limit') {
       results.push({
         feature: 'defaultBranchRuleset',
         status: 'skipped-plan-limit',
-        detail: `HTTP ${listRes.status} (Rulesets require public repo or GitHub Pro/Team)`,
+        detail: existingCheck.detail,
       });
-    } else if (!listRes.ok) {
+    } else if (existingCheck.state === 'failed') {
       results.push({
         feature: 'defaultBranchRuleset',
         status: 'failed',
-        detail: `HTTP ${listRes.status}: ${listRes.bodyText.slice(0, 200)}`,
+        detail: existingCheck.detail,
+      });
+    } else if (existingCheck.state === 'found') {
+      results.push({
+        feature: 'defaultBranchRuleset',
+        status: 'already-enabled',
+        detail: RULESET_NAME,
       });
     } else {
-      let alreadyExists = false;
-      try {
-        const parsed: unknown = JSON.parse(listRes.bodyText);
-        if (Array.isArray(parsed)) {
-          alreadyExists = parsed.some(
-            (item) =>
-              item &&
-              typeof item === 'object' &&
-              (item as { name?: unknown }).name === RULESET_NAME,
-          );
-        }
-      } catch {
-        alreadyExists = false;
-      }
-
-      if (alreadyExists) {
-        results.push({
-          feature: 'defaultBranchRuleset',
-          status: 'already-enabled',
-          detail: RULESET_NAME,
-        });
-      } else {
-        const createRes = await transport.request('POST', `${baseRepo}/rulesets`, {
-          name: RULESET_NAME,
-          target: 'branch',
-          enforcement: 'active',
-          conditions: {
-            ref_name: {
-              include: ['~DEFAULT_BRANCH'],
-              exclude: [],
-            },
+      const createRes = await transport.request('POST', `${baseRepo}/rulesets`, {
+        name: RULESET_NAME,
+        target: 'branch',
+        enforcement: 'active',
+        conditions: {
+          ref_name: {
+            include: ['~DEFAULT_BRANCH'],
+            exclude: [],
           },
-          rules: [{ type: 'non_fast_forward' }, { type: 'deletion' }],
-        });
-        results.push(classifyPlanOrFailure('defaultBranchRuleset', createRes));
-      }
+        },
+        rules: [{ type: 'non_fast_forward' }, { type: 'deletion' }],
+      });
+      results.push(classifyPlanOrFailure('defaultBranchRuleset', createRes));
     }
-  } catch (error: unknown) {
+  } catch (error) {
     results.push({
       feature: 'defaultBranchRuleset',
       status: 'failed',
-      detail: String(error),
+      detail: formatErrorDetail(error as Error),
     });
   }
 
   return { target, results };
+}
+
+/**
+ * Parses `gh api -i` output, advancing past intermediate HTTP redirect header blocks
+ * so the final response status code and body are returned accurately.
+ */
+export function parseGhCliHttpOutput(
+  stdout: string,
+  stderr: string,
+  exitCode: number | null,
+): GithubApiResponse {
+  let remaining = stdout;
+
+  // Peel off intermediate redirect response blocks (e.g. HTTP/1.1 301 ... \r\n\r\n HTTP/2 200 ...)
+  while (/^HTTP\/[\d.]+\s+\d{3}/i.test(remaining)) {
+    const sepMatch = /\r?\n\r?\n/.exec(remaining);
+    if (!sepMatch) {
+      break;
+    }
+    const afterSep = remaining.slice(sepMatch.index + sepMatch[0].length);
+    if (/^HTTP\/[\d.]+\s+\d{3}/i.test(afterSep)) {
+      remaining = afterSep;
+      continue;
+    }
+    const statusMatch = /^HTTP\/[\d.]+\s+(\d{3})/i.exec(remaining);
+    const status = statusMatch?.[1]
+      ? Number.parseInt(statusMatch[1], 10)
+      : exitCode === 0
+        ? 200
+        : 0;
+    return {
+      status,
+      ok: status >= 200 && status < 300,
+      bodyText: afterSep.trim(),
+    };
+  }
+
+  const statusMatch = /^HTTP\/[\d.]+\s+(\d{3})/m.exec(remaining);
+  const status = statusMatch?.[1] ? Number.parseInt(statusMatch[1], 10) : exitCode === 0 ? 200 : 0;
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    bodyText: stderr.trim() || remaining.trim(),
+  };
 }
 
 /**
@@ -347,11 +447,11 @@ export function createGhCliTransport(workspaceRoot: string): GithubApiTransport 
           'Accept: application/vnd.github+json',
           '-H',
           'X-GitHub-Api-Version: 2022-11-28',
-          endpoint,
         ];
         if (body) {
           args.push('--input', '-');
         }
+        args.push('--', endpoint);
 
         const child = spawn('gh', args, { cwd: workspaceRoot });
         let stdout = '';
@@ -369,6 +469,9 @@ export function createGhCliTransport(workspaceRoot: string): GithubApiTransport 
           stderr += chunk.toString('utf8');
         });
 
+        // Guard against unhandled EPIPE if `gh` exits before stdin finishes writing.
+        child.stdin.on('error', () => undefined);
+
         child.on('error', (err) => {
           clearTimeout(timer);
           resolve({ status: 0, ok: false, bodyText: err.message });
@@ -376,19 +479,7 @@ export function createGhCliTransport(workspaceRoot: string): GithubApiTransport 
 
         child.on('close', (code) => {
           clearTimeout(timer);
-          const statusMatch = /^HTTP\/[\d.]+\s+(\d{3})/m.exec(stdout);
-          const status = statusMatch?.[1]
-            ? Number.parseInt(statusMatch[1], 10)
-            : code === 0
-              ? 200
-              : 0;
-          const splitIdx = stdout.search(/\r?\n\r?\n/);
-          const bodyText = splitIdx >= 0 ? stdout.slice(splitIdx).trim() : stderr.trim() || stdout;
-          resolve({
-            status,
-            ok: status >= 200 && status < 300,
-            bodyText,
-          });
+          resolve(parseGhCliHttpOutput(stdout, stderr, code));
         });
 
         if (body) {

@@ -38,9 +38,8 @@ function createBaseInput(overrides: Partial<DashboardModelInput> = {}): Dashboar
 }
 
 describe('dashboardModel', () => {
-  it('hides Setup Guard completely when everything is configured and no rules are pending', () => {
+  it('marks all Setup Guard cards ok when everything is configured and no rules are pending', () => {
     const state = buildDashboardState(createBaseInput());
-    expect(state.setupActions).toEqual([]);
     expect(state.setupCards.every((c) => c.status === 'ok')).toBe(true);
     expect(state.blast.level).toBe('ok');
     expect(state.blast.fillPercent).toBe(0);
@@ -96,7 +95,7 @@ describe('dashboardModel', () => {
     expect(criticalState.blast.label).toBe('Critique');
   });
 
-  it('filters Setup Guard actions strictly to missing items and pending AGENTS.md rules', () => {
+  it('surfaces missing Setup Guard items and pending AGENTS.md rules in setupCards', () => {
     const state = buildDashboardState(
       createBaseInput({
         locale: 'fr',
@@ -106,13 +105,17 @@ describe('dashboardModel', () => {
       }),
     );
 
-    expect(state.setupActions.map((a) => a.id)).toEqual([
-      'protectEnv',
-      'initDebugConfig',
-      'syncAgentsMd',
-    ]);
-    expect(state.setupActions[2]?.badge).toBe('2');
-    expect(state.setupActions[2]?.description).toContain('2 nouvelle(s) règle(s)');
+    const pendingActionIds = state.setupCards
+      .flatMap((card) => card.items)
+      .filter((item) => item.status !== 'ok' && item.actionId)
+      .map((item) => item.actionId);
+
+    expect(pendingActionIds).toContain('protectEnv');
+    expect(pendingActionIds).toContain('initDebugConfig');
+    expect(pendingActionIds).toContain('syncAgentsMd');
+
+    const agentsCard = state.setupCards.find((card) => card.id === 'agents-md');
+    expect(agentsCard?.badge).toBe('2');
   });
 
   it('surfaces inactive git state and hides remote-dependent setup actions', () => {
@@ -126,9 +129,12 @@ describe('dashboardModel', () => {
 
     expect(state.blast.level).toBe('inactive');
     expect(state.blast.fillPercent).toBe(0);
-    expect(state.setupActions.some((a) => a.id === 'initGit')).toBe(true);
-    expect(state.setupActions.some((a) => a.id === 'initGithubRepo')).toBe(false);
-    expect(state.setupActions.some((a) => a.id === 'initReleaseGuard')).toBe(false);
+    const pendingActionIds = state.setupCards
+      .flatMap((card) => card.items)
+      .filter((item) => item.status !== 'ok' && item.actionId)
+      .map((item) => item.actionId);
+    expect(pendingActionIds).toContain('initGit');
+    expect(pendingActionIds).not.toContain('initReleaseGuard');
   });
 
   it('shows initReleaseGuard only when Git + remote exist and release-please is missing', () => {
@@ -139,7 +145,11 @@ describe('dashboardModel', () => {
         hasReleaseGuard: false,
       }),
     );
-    expect(missingRelease.setupActions.map((a) => a.id)).toEqual(['initReleaseGuard']);
+    const missingActions = missingRelease.setupCards
+      .flatMap((card) => card.items)
+      .filter((item) => item.status !== 'ok' && item.actionId)
+      .map((item) => item.actionId);
+    expect(missingActions).toContain('initReleaseGuard');
 
     const noRemote = buildDashboardState(
       createBaseInput({
@@ -148,10 +158,14 @@ describe('dashboardModel', () => {
         hasReleaseGuard: false,
       }),
     );
-    expect(noRemote.setupActions.some((a) => a.id === 'initReleaseGuard')).toBe(false);
+    const noRemoteActions = noRemote.setupCards
+      .flatMap((card) => card.items)
+      .filter((item) => item.status !== 'ok' && item.actionId)
+      .map((item) => item.actionId);
+    expect(noRemoteActions).not.toContain('initReleaseGuard');
   });
 
-  it('shows Jalon 2 setup actions (quality, lefthook, github security) only when missing', () => {
+  it('shows Jalon 2 setup cards (quality, lefthook, github security) only when missing', () => {
     const missing = buildDashboardState(
       createBaseInput({
         isGitRepo: true,
@@ -161,11 +175,10 @@ describe('dashboardModel', () => {
         hasDependabotConfig: false,
       }),
     );
-    expect(missing.setupActions.map((a) => a.id)).toEqual([
-      'initWorkspaceQuality',
-      'initLefthook',
-      'configureGithubSecurity',
-    ]);
+    const missingCardIds = missing.setupCards
+      .filter((card) => card.status !== 'ok')
+      .map((card) => card.id);
+    expect(missingCardIds).toEqual(['quality-stack', 'git-hooks', 'github-security']);
 
     const configured = buildDashboardState(
       createBaseInput({
@@ -176,7 +189,7 @@ describe('dashboardModel', () => {
         hasDependabotConfig: true,
       }),
     );
-    expect(configured.setupActions).toEqual([]);
+    expect(configured.setupCards.every((card) => card.status === 'ok')).toBe(true);
   });
 
   it('maps docHealth into prdCompass progress and doc status badges', () => {

@@ -1,5 +1,5 @@
 import { readdir } from 'node:fs/promises';
-import type { ReleaseType } from '../release/releaseGuard';
+import type { ReleaseType } from '../types';
 
 export type StackId =
   'node' | 'python' | 'go' | 'rust' | 'php' | 'dart' | 'dotnet' | 'java' | 'generic';
@@ -43,18 +43,16 @@ export const STACK_PROFILES: Record<StackId, StackProfile> = {
       {
         id: 'node-eslint',
         glob: '*.{js,jsx,ts,tsx}',
-        requiredBinary: 'npx',
-        runCommand:
-          'if [ -x ./node_modules/.bin/eslint ]; then ./node_modules/.bin/eslint --fix {staged_files}; fi',
+        requiredBinary: './node_modules/.bin/eslint',
+        runCommand: './node_modules/.bin/eslint --fix {staged_files}',
         installHint: 'npm install -D eslint',
         stageFixed: true,
       },
       {
         id: 'node-prettier',
         glob: '*.{js,jsx,ts,tsx,json,css,md}',
-        requiredBinary: 'npx',
-        runCommand:
-          'if [ -x ./node_modules/.bin/prettier ]; then ./node_modules/.bin/prettier --write {staged_files}; fi',
+        requiredBinary: './node_modules/.bin/prettier',
+        runCommand: './node_modules/.bin/prettier --write {staged_files}',
         installHint: 'npm install -D prettier',
         stageFixed: true,
       },

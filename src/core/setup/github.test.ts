@@ -15,6 +15,7 @@ import {
   buildPolyglotGithubCiWorkflow,
   detectAvailableCiScripts,
   detectPackageManager,
+  hasGithubWorkflow,
   writeGithubCiWorkflow,
 } from './githubWorkflow';
 
@@ -96,13 +97,39 @@ describe('githubWorkflow', () => {
     }
   });
 
-  it('builds polyglot CI workflow for Python and Go stacks', () => {
-    const yaml = buildPolyglotGithubCiWorkflow([STACK_PROFILES.python, STACK_PROFILES.go]);
+  it('ignores release-only workflows in hasGithubWorkflow until a CI workflow exists', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-wf-check-'));
+    try {
+      expect(await hasGithubWorkflow(tmpDir)).toBe(false);
+      const workflowsDir = path.join(tmpDir, '.github', 'workflows');
+      await mkdir(workflowsDir, { recursive: true });
+      await writeFile(path.join(workflowsDir, 'release-please.yml'), 'name: Release\n', 'utf8');
+      await writeFile(path.join(workflowsDir, 'release.yml'), 'name: Publish\n', 'utf8');
+
+      expect(await hasGithubWorkflow(tmpDir)).toBe(false);
+
+      await writeFile(path.join(workflowsDir, 'ci.yml'), 'name: CI\n', 'utf8');
+      expect(await hasGithubWorkflow(tmpDir)).toBe(true);
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('builds polyglot CI workflow for Python, Go, and PHP stacks', () => {
+    const yaml = buildPolyglotGithubCiWorkflow([
+      STACK_PROFILES.python,
+      STACK_PROFILES.go,
+      STACK_PROFILES.php,
+    ]);
     expect(yaml).not.toBeNull();
     expect(yaml).toContain('actions/setup-python@v5');
+    expect(yaml).toContain('pip install -r requirements.txt');
+    expect(yaml).toContain('pip install -e .');
     expect(yaml).toContain('ruff check .');
     expect(yaml).toContain('actions/setup-go@v5');
     expect(yaml).toContain('go test ./...');
+    expect(yaml).toContain('vendor/bin/pint --test');
+    expect(yaml).toContain('vendor/bin/phpunit');
 
     expect(buildPolyglotGithubCiWorkflow([STACK_PROFILES.generic])).toBeNull();
   });

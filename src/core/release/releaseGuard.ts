@@ -1,4 +1,7 @@
-export type ReleaseType = 'node' | 'python' | 'go' | 'rust' | 'php' | 'dart' | 'simple';
+import { detectStacksFromEntries } from '../stacks/stackRegistry';
+import type { ReleaseType } from '../types';
+
+export type { ReleaseType };
 
 export interface ReleaseProjectProfile {
   releaseType: ReleaseType;
@@ -18,6 +21,10 @@ export interface GeneratedReleaseFiles {
   changelogMd: string | null;
 }
 
+interface ParsedPackageVersion {
+  version?: string | number | boolean | null;
+}
+
 function normalizePath(filePath: string): string {
   return filePath.replace(/\\/g, '/').replace(/^\.\//, '');
 }
@@ -27,7 +34,7 @@ function extractNodeVersion(packageJsonContent: string | null | undefined): stri
     return '0.1.0';
   }
   try {
-    const parsed = JSON.parse(packageJsonContent) as { version?: unknown };
+    const parsed = JSON.parse(packageJsonContent) as ParsedPackageVersion;
     if (typeof parsed.version === 'string' && parsed.version.trim().length > 0) {
       return parsed.version.trim();
     }
@@ -59,9 +66,33 @@ function extractYamlVersion(content: string | null | undefined): string {
   return '0.1.0';
 }
 
+function extractVersionForReleaseType(
+  releaseType: ReleaseType,
+  packageJsonContent?: string | null,
+  pyprojectContent?: string | null,
+  extraManifests?: {
+    cargoToml?: string | null;
+    pubspecYaml?: string | null;
+  },
+): string {
+  if (releaseType === 'node') {
+    return extractNodeVersion(packageJsonContent);
+  }
+  if (releaseType === 'python') {
+    return extractTomlVersion(pyprojectContent);
+  }
+  if (releaseType === 'rust') {
+    return extractTomlVersion(extraManifests?.cargoToml);
+  }
+  if (releaseType === 'dart') {
+    return extractYamlVersion(extraManifests?.pubspecYaml);
+  }
+  return '0.1.0';
+}
+
 /**
  * Infers the release-please profile (`node`, `python`, `go`, `rust`, `php`, `dart`, or `simple`)
- * and current version.
+ * and current version using the central `stackRegistry`.
  */
 export function detectReleaseProjectProfile(
   files: readonly string[],
@@ -72,53 +103,34 @@ export function detectReleaseProjectProfile(
     pubspecYaml?: string | null;
   },
 ): ReleaseProjectProfile {
-  const normalized = new Set(files.map(normalizePath));
+  const effectiveEntries = new Set(files.map(normalizePath));
 
-  if (normalized.has('package.json') || Boolean(packageJsonContent)) {
-    return {
-      releaseType: 'node',
-      version: extractNodeVersion(packageJsonContent),
-    };
+  if (packageJsonContent) {
+    effectiveEntries.add('package.json');
+  }
+  if (pyprojectContent) {
+    effectiveEntries.add('pyproject.toml');
+  }
+  if (extraManifests?.cargoToml) {
+    effectiveEntries.add('Cargo.toml');
+  }
+  if (extraManifests?.pubspecYaml) {
+    effectiveEntries.add('pubspec.yaml');
   }
 
-  if (normalized.has('pyproject.toml') || Boolean(pyprojectContent)) {
-    return {
-      releaseType: 'python',
-      version: extractTomlVersion(pyprojectContent),
-    };
-  }
-
-  if (normalized.has('go.mod')) {
-    return {
-      releaseType: 'go',
-      version: '0.1.0',
-    };
-  }
-
-  if (normalized.has('Cargo.toml') || Boolean(extraManifests?.cargoToml)) {
-    return {
-      releaseType: 'rust',
-      version: extractTomlVersion(extraManifests?.cargoToml),
-    };
-  }
-
-  if (normalized.has('composer.json')) {
-    return {
-      releaseType: 'php',
-      version: '0.1.0',
-    };
-  }
-
-  if (normalized.has('pubspec.yaml') || Boolean(extraManifests?.pubspecYaml)) {
-    return {
-      releaseType: 'dart',
-      version: extractYamlVersion(extraManifests?.pubspecYaml),
-    };
-  }
+  const detected = detectStacksFromEntries([...effectiveEntries]);
+  const selectedStack =
+    detected.all.find((stack) => stack.releasePleaseType !== 'simple') ?? detected.primary;
+  const releaseType = selectedStack.releasePleaseType;
 
   return {
-    releaseType: 'simple',
-    version: '0.1.0',
+    releaseType,
+    version: extractVersionForReleaseType(
+      releaseType,
+      packageJsonContent,
+      pyprojectContent,
+      extraManifests,
+    ),
   };
 }
 

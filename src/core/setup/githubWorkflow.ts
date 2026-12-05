@@ -1,10 +1,18 @@
-import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { fileExists, isEnoentError, readFileIfExists } from '../fs/fsHelpers';
 import { detectWorkspaceStacks, type StackProfile } from '../stacks/stackRegistry';
 
 export type PackageManager = 'npm' | 'pnpm' | 'yarn';
 
 export const CANDIDATE_CI_SCRIPTS = ['typecheck', 'lint', 'test', 'build'] as const;
+
+const NON_CI_WORKFLOW_NAMES = new Set([
+  'release-please.yml',
+  'release-please.yaml',
+  'release.yml',
+  'release.yaml',
+]);
 
 export interface WriteWorkflowResult {
   written: boolean;
@@ -16,7 +24,7 @@ export interface WriteWorkflowResult {
 }
 
 interface ParsedPackageJson {
-  scripts?: Record<string, unknown>;
+  scripts?: Record<string, string | number | boolean | null | undefined>;
 }
 
 /**
@@ -47,7 +55,7 @@ export function detectAvailableCiScripts(packageJsonContent: string | null): str
   try {
     const pkg = JSON.parse(packageJsonContent) as ParsedPackageJson;
     const scripts = pkg.scripts;
-    if (!scripts || typeof scripts !== 'object') {
+    if (!scripts || typeof scripts !== 'object' || Array.isArray(scripts)) {
       return [];
     }
 
@@ -58,6 +66,76 @@ export function detectAvailableCiScripts(packageJsonContent: string | null): str
   } catch {
     return [];
   }
+}
+
+function getNodeInstallCommand(packageManager: PackageManager): string {
+  if (packageManager === 'pnpm') {
+    return 'pnpm install --frozen-lockfile';
+  }
+  if (packageManager === 'yarn') {
+    return 'yarn install --frozen-lockfile';
+  }
+  return 'npm ci';
+}
+
+function getNodeScriptCommand(packageManager: PackageManager, script: string): string {
+  return packageManager === 'yarn' ? `yarn ${script}` : `${packageManager} run ${script}`;
+}
+
+function buildNodeCiSteps(
+  scripts: readonly string[],
+  packageManager: PackageManager,
+  includeStepNames: boolean,
+): string[] {
+  const steps: string[] = [];
+
+  if (includeStepNames) {
+    steps.push('      - name: Checkout repository', '        uses: actions/checkout@v4', '');
+    if (packageManager === 'pnpm') {
+      steps.push(
+        '      - name: Setup pnpm',
+        '        uses: pnpm/action-setup@v4',
+        '        with:',
+        '          version: 9',
+        '',
+      );
+    }
+    steps.push(
+      '      - name: Setup Node.js 22',
+      '        uses: actions/setup-node@v4',
+      '        with:',
+      '          node-version: 22',
+      `          cache: ${packageManager}`,
+      '',
+      '      - name: Install dependencies',
+      `        run: ${getNodeInstallCommand(packageManager)}`,
+    );
+    for (const script of scripts) {
+      const stepName = script.charAt(0).toUpperCase() + script.slice(1);
+      steps.push(
+        '',
+        `      - name: ${stepName}`,
+        `        run: ${getNodeScriptCommand(packageManager, script)}`,
+      );
+    }
+    return steps;
+  }
+
+  steps.push('      - uses: actions/checkout@v4');
+  if (packageManager === 'pnpm') {
+    steps.push('      - uses: pnpm/action-setup@v4', '        with:', '          version: 9');
+  }
+  steps.push(
+    '      - uses: actions/setup-node@v4',
+    '        with:',
+    '          node-version: 22',
+    `          cache: ${packageManager}`,
+    `      - run: ${getNodeInstallCommand(packageManager)}`,
+  );
+  for (const script of scripts) {
+    steps.push(`      - run: ${getNodeScriptCommand(packageManager, script)}`);
+  }
+  return steps;
 }
 
 /**
@@ -82,67 +160,32 @@ export function buildGithubCiWorkflow(
     '    runs-on: ubuntu-latest',
     '',
     '    steps:',
-    '      - name: Checkout repository',
-    '        uses: actions/checkout@v4',
-    '',
+    ...buildNodeCiSteps(scripts, packageManager, true),
   ];
-
-  if (packageManager === 'pnpm') {
-    lines.push(
-      '      - name: Setup pnpm',
-      '        uses: pnpm/action-setup@v4',
-      '        with:',
-      '          version: 9',
-      '',
-    );
-  }
-
-  lines.push(
-    '      - name: Setup Node.js 22',
-    '        uses: actions/setup-node@v4',
-    '        with:',
-    '          node-version: 22',
-    `          cache: ${packageManager}`,
-    '',
-  );
-
-  const installCmd =
-    packageManager === 'pnpm'
-      ? 'pnpm install --frozen-lockfile'
-      : packageManager === 'yarn'
-        ? 'yarn install --frozen-lockfile'
-        : 'npm ci';
-
-  lines.push('      - name: Install dependencies', `        run: ${installCmd}`);
-
-  for (const script of scripts) {
-    const stepName = script.charAt(0).toUpperCase() + script.slice(1);
-    const runCmd = packageManager === 'yarn' ? `yarn ${script}` : `${packageManager} run ${script}`;
-    lines.push('', `      - name: ${stepName}`, `        run: ${runCmd}`);
-  }
 
   return `${lines.join('\n')}\n`;
 }
 
-async function fileExists(filePath: string): Promise<boolean> {
-  try {
-    await access(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Returns true if `.github/workflows/` already contains at least one YAML workflow file.
+ * Returns true if `.github/workflows/` already contains at least one CI workflow file
+ * (excluding release-only workflows such as `release-please.yml` and `release.yml`).
  */
 export async function hasGithubWorkflow(workspaceRoot: string): Promise<boolean> {
   const workflowsDir = path.join(workspaceRoot, '.github', 'workflows');
   try {
     const entries = await readdir(workflowsDir);
-    return entries.some((name) => name.endsWith('.yml') || name.endsWith('.yaml'));
-  } catch {
-    return false;
+    return entries.some((name) => {
+      const lower = name.toLowerCase();
+      if (!lower.endsWith('.yml') && !lower.endsWith('.yaml')) {
+        return false;
+      }
+      return !NON_CI_WORKFLOW_NAMES.has(lower);
+    });
+  } catch (error) {
+    if (isEnoentError(error as Error)) {
+      return false;
+    }
+    throw error;
   }
 }
 
@@ -150,12 +193,8 @@ export async function hasGithubWorkflow(workspaceRoot: string): Promise<boolean>
  * Inspects `package.json` at `workspaceRoot` and returns detectable CI scripts.
  */
 export async function getWorkspaceCiScripts(workspaceRoot: string): Promise<string[]> {
-  try {
-    const content = await readFile(path.join(workspaceRoot, 'package.json'), 'utf8');
-    return detectAvailableCiScripts(content);
-  } catch {
-    return [];
-  }
+  const content = await readFileIfExists(path.join(workspaceRoot, 'package.json'));
+  return detectAvailableCiScripts(content);
 }
 
 /**
@@ -175,36 +214,12 @@ export function buildPolyglotGithubCiWorkflow(
       if (scripts.length === 0) {
         continue;
       }
-      const installCmd =
-        pm === 'pnpm'
-          ? 'pnpm install --frozen-lockfile'
-          : pm === 'yarn'
-            ? 'yarn install --frozen-lockfile'
-            : 'npm ci';
       const nodeLines = [
         '  node:',
         '    runs-on: ubuntu-latest',
         '    steps:',
-        '      - uses: actions/checkout@v4',
+        ...buildNodeCiSteps(scripts, pm, false),
       ];
-      if (pm === 'pnpm') {
-        nodeLines.push(
-          '      - uses: pnpm/action-setup@v4',
-          '        with:',
-          '          version: 9',
-        );
-      }
-      nodeLines.push(
-        '      - uses: actions/setup-node@v4',
-        '        with:',
-        '          node-version: 22',
-        `          cache: ${pm}`,
-        `      - run: ${installCmd}`,
-      );
-      for (const script of scripts) {
-        const runCmd = pm === 'yarn' ? `yarn ${script}` : `${pm} run ${script}`;
-        nodeLines.push(`      - run: ${runCmd}`);
-      }
       jobs.push(nodeLines.join('\n'));
     } else if (stack.id === 'python') {
       jobs.push(
@@ -216,6 +231,7 @@ export function buildPolyglotGithubCiWorkflow(
           '      - uses: actions/setup-python@v5',
           '        with:',
           "          python-version: '3.12'",
+          '      - run: if [ -f requirements.txt ]; then pip install -r requirements.txt; elif [ -f pyproject.toml ]; then pip install -e .; fi',
           '      - run: pip install ruff pytest',
           '      - run: ruff check .',
           '      - run: pytest',
@@ -258,6 +274,7 @@ export function buildPolyglotGithubCiWorkflow(
           '        with:',
           "          php-version: '8.3'",
           '      - run: composer install --no-interaction',
+          '      - run: if [ -x vendor/bin/pint ]; then vendor/bin/pint --test; fi',
           '      - run: if [ -x vendor/bin/phpunit ]; then vendor/bin/phpunit; fi',
         ].join('\n'),
       );

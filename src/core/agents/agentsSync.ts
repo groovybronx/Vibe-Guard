@@ -8,13 +8,22 @@ export interface ProjectContext {
   projectName: string;
   stackLabels: string[];
   validationCommands: string[];
+  parseError?: string;
 }
 
+type JsonPrimitiveOrObject = string | number | boolean | null | undefined | object;
+
 interface PackageJsonShape {
-  name?: unknown;
-  scripts?: Record<string, unknown>;
-  dependencies?: Record<string, unknown>;
-  devDependencies?: Record<string, unknown>;
+  name?: JsonPrimitiveOrObject;
+  scripts?: Record<string, JsonPrimitiveOrObject>;
+  dependencies?: Record<string, JsonPrimitiveOrObject>;
+  devDependencies?: Record<string, JsonPrimitiveOrObject>;
+}
+
+function isPlainRecord(
+  value: JsonPrimitiveOrObject,
+): value is Record<string, JsonPrimitiveOrObject> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 const STACK_DETECTORS: ReadonlyArray<{ pkg: string; label: string }> = [
@@ -83,6 +92,7 @@ export function buildPolyglotProjectContext(
     projectName: nodeContext.projectName,
     stackLabels,
     validationCommands,
+    ...(nodeContext.parseError ? { parseError: nodeContext.parseError } : {}),
   };
 }
 
@@ -102,16 +112,23 @@ export function detectProjectContextFromPackageJson(
   }
 
   try {
-    const parsed = JSON.parse(packageJsonContent) as PackageJsonShape;
-    const projectName =
-      typeof parsed.name === 'string' && parsed.name.trim().length > 0
-        ? parsed.name.trim()
-        : fallbackName;
+    const parsed = JSON.parse(packageJsonContent) as JsonPrimitiveOrObject;
+    if (!isPlainRecord(parsed)) {
+      return {
+        projectName: fallbackName,
+        stackLabels: [],
+        validationCommands: [],
+        parseError: 'package.json root must be a JSON object',
+      };
+    }
 
-    const allDeps = new Set<string>([
-      ...Object.keys(parsed.dependencies ?? {}),
-      ...Object.keys(parsed.devDependencies ?? {}),
-    ]);
+    const pkg = parsed as PackageJsonShape;
+    const projectName =
+      typeof pkg.name === 'string' && pkg.name.trim().length > 0 ? pkg.name.trim() : fallbackName;
+
+    const depsObj = isPlainRecord(pkg.dependencies) ? pkg.dependencies : {};
+    const devDepsObj = isPlainRecord(pkg.devDependencies) ? pkg.devDependencies : {};
+    const allDeps = new Set<string>([...Object.keys(depsObj), ...Object.keys(devDepsObj)]);
 
     const stackLabels: string[] = [];
     for (const detector of STACK_DETECTORS) {
@@ -120,10 +137,11 @@ export function detectProjectContextFromPackageJson(
       }
     }
 
-    const scripts = parsed.scripts ?? {};
+    const scripts = isPlainRecord(pkg.scripts) ? pkg.scripts : {};
     const validationCommands: string[] = [];
     for (const key of VALIDATION_SCRIPT_KEYS) {
-      if (typeof scripts[key] === 'string' && scripts[key].trim().length > 0) {
+      const scriptValue = scripts[key];
+      if (typeof scriptValue === 'string' && scriptValue.trim().length > 0) {
         validationCommands.push(`npm run ${key}`);
       }
     }
@@ -133,11 +151,12 @@ export function detectProjectContextFromPackageJson(
       stackLabels,
       validationCommands,
     };
-  } catch {
+  } catch (error) {
     return {
       projectName: fallbackName,
       stackLabels: [],
       validationCommands: [],
+      parseError: error instanceof Error ? error.message : String(error),
     };
   }
 }
@@ -224,9 +243,12 @@ function buildInitialAgentsSkeleton(
   return lines.join('\n');
 }
 
+const MANAGED_DATE_LINE_REGEX = /^_(?:Last updated:|Dernière mise à jour :) \d{4}-\d{2}-\d{2}_$/gm;
+
 /**
  * Safely merges the VibeGuard managed section into an existing AGENTS.md file (or creates a new one)
- * without modifying any manual rules outside the VIBEGUARD:START/END markers.
+ * without modifying any manual rules outside the VIBEGUARD:START/END markers,
+ * while preserving the existing file's line-ending convention (LF or CRLF).
  */
 export function mergeAgentsMarkdown(
   existingContent: string | null,
@@ -237,31 +259,40 @@ export function mergeAgentsMarkdown(
     return buildInitialAgentsSkeleton(managedSection, projectContext);
   }
 
+  const useCrlf = existingContent.includes('\r\n');
   const normalized = existingContent.replace(/\r\n/g, '\n');
+  const normalizedManaged = managedSection.replace(/\r\n/g, '\n');
   const startIdx = normalized.indexOf(VIBEGUARD_START_MARKER);
   const endIdx = normalized.indexOf(VIBEGUARD_END_MARKER);
 
+  let merged: string;
   if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
     const before = normalized.slice(0, startIdx);
     const after = normalized.slice(endIdx + VIBEGUARD_END_MARKER.length);
-    return `${before}${managedSection}${after}`;
+    merged = `${before}${normalizedManaged}${after}`;
+  } else if (normalized.trim().length === 0) {
+    merged = `${normalizedManaged}\n`;
+  } else {
+    const separator = normalized.endsWith('\n\n') ? '' : normalized.endsWith('\n') ? '\n' : '\n\n';
+    merged = `${normalized}${separator}${normalizedManaged}\n`;
   }
 
-  if (normalized.trim().length === 0) {
-    return `${managedSection}\n`;
-  }
+  return useCrlf ? merged.replace(/\n/g, '\r\n') : merged;
+}
 
-  const separator = normalized.endsWith('\n\n') ? '' : normalized.endsWith('\n') ? '\n' : '\n\n';
-
-  return `${normalized}${separator}${managedSection}\n`;
+function normalizeForChangeComparison(content: string): string {
+  return content.replace(/\r\n/g, '\n').replace(MANAGED_DATE_LINE_REGEX, '_DATE_STAMP_');
 }
 
 /**
- * Returns true when writing `nextContent` would actually change the existing file content.
+ * Returns true when writing `nextContent` would actually change meaningful file content
+ * (ignoring line-ending differences and daily managed date-stamp churn).
  */
 export function hasSyncChanges(existingContent: string | null, nextContent: string): boolean {
   if (existingContent === null) {
     return true;
   }
-  return existingContent.replace(/\r\n/g, '\n') !== nextContent.replace(/\r\n/g, '\n');
+  return (
+    normalizeForChangeComparison(existingContent) !== normalizeForChangeComparison(nextContent)
+  );
 }

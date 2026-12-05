@@ -1,7 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { inspectWorkspaceDocHealth } from '../docs/docHealth';
+import { atomicWriteFile, readFileIfExists, withFileLock } from '../fs/fsHelpers';
 import { GitClient } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
 import { recordActiveWorkspace, resolvePluginDataDir } from './workspaceStore';
@@ -14,11 +13,21 @@ export interface CommonHookInput {
   lastUserInput?: string;
 }
 
+export interface ToolCallArgs {
+  CommandLine?: string;
+  commandLine?: string;
+  command?: string;
+  Path?: string;
+  TargetFile?: string;
+  path?: string;
+  [key: string]: string | number | boolean | null | undefined | object;
+}
+
 export interface PreToolUseInput extends CommonHookInput {
   toolCall?: {
     id?: string;
     name?: string;
-    args?: Record<string, unknown>;
+    args?: ToolCallArgs;
   };
   stepIdx?: number;
 }
@@ -110,9 +119,24 @@ async function persistHookWorkspace(
     await recordActiveWorkspace(targetDataDir, workspaceRoot, {
       pluginRoot: process.env.PLUGIN_ROOT,
     });
-  } catch (error: unknown) {
-    process.stderr.write(`[VibeGuard] Failed to persist active workspace: ${String(error)}\n`);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`[VibeGuard] Failed to persist active workspace: ${msg}\n`);
   }
+}
+
+function isRecursiveGitRemoval(segment: string): boolean {
+  const trimmed = segment.trim();
+  if (!/(?:^|\s)(?:sudo\s+)?rm\s+/.test(trimmed)) {
+    return false;
+  }
+  const hasRecursiveFlag =
+    /(?:^|\s)--recursive(?:\s|$)/.test(trimmed) ||
+    /(?:^|\s)-[a-zA-Z]*[rR][a-zA-Z]*(?:\s|$)/.test(trimmed);
+  if (!hasRecursiveFlag) {
+    return false;
+  }
+  return /(?:^|\s)['"]?(?:\.\/|[^|;&\s'"]*\/)?\.git(?:\/[^|;&\s'"]*)?['"]?(?:\s|$)/.test(trimmed);
 }
 
 /**
@@ -134,7 +158,8 @@ export function isDestructiveShellCommand(commandLine: string): string | null {
     }
   }
 
-  if (/\brm\s+-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\s+[^|;&]*\.git\b/.test(cmd)) {
+  const segments = cmd.split(/&&|\|\||[;|]/);
+  if (segments.some((segment) => isRecursiveGitRemoval(segment))) {
     return 'VibeGuard: Removing .git will destroy all repository history and snapshots. Confirm if intentional.';
   }
 
@@ -148,11 +173,12 @@ export function isDestructiveShellCommand(commandLine: string): string | null {
 /**
  * Returns `true` when `filePath` is documentation, rules, or project scaffolding
  * (exempt from the "PRD.md missing" PreToolUse reminder).
+ * Returns `false` for empty/missing paths so guards fail safe rather than silently skipping.
  */
 export function isDocumentationOrConfigPath(filePath: string): boolean {
   const normalized = filePath.replace(/\\/g, '/').trim();
   if (normalized.length === 0) {
-    return true;
+    return false;
   }
   const baseName = path.posix.basename(normalized);
   if (baseName.toLowerCase().endsWith('.md')) {
@@ -229,15 +255,36 @@ export async function handleSessionStart(
 
 async function readCooldownState(stateFilePath: string): Promise<Record<string, number>> {
   try {
-    const raw = await readFile(stateFilePath, 'utf8');
-    const parsed: unknown = JSON.parse(raw);
+    const raw = await readFileIfExists(stateFilePath);
+    if (raw === null) {
+      return {};
+    }
+    const parsed = JSON.parse(raw) as Record<string, number> | null;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, number>;
+      const sanitized: Record<string, number> = {};
+      for (const [key, value] of Object.entries(parsed)) {
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          sanitized[key] = value;
+        }
+      }
+      return sanitized;
     }
   } catch {
-    // Missing or unreadable cooldown file simply starts fresh.
+    // Corrupted cooldown file starts fresh.
   }
   return {};
+}
+
+async function updateCooldownTimestamp(
+  stateFilePath: string,
+  workspaceRoot: string,
+  timestamp: number,
+): Promise<void> {
+  await withFileLock(stateFilePath, async () => {
+    const current = await readCooldownState(stateFilePath);
+    current[workspaceRoot] = timestamp;
+    await atomicWriteFile(stateFilePath, JSON.stringify(current));
+  });
 }
 
 async function tryAutoSnapshotWithCooldown(
@@ -267,11 +314,11 @@ async function tryAutoSnapshotWithCooldown(
     const created = await snapshots.createSnapshot('auto');
     if (created) {
       await snapshots.pruneAutoSnapshots(20);
-      lastByRoot[workspaceRoot] = now;
-      await writeFile(stateFilePath, JSON.stringify(lastByRoot), 'utf8');
+      await updateCooldownTimestamp(stateFilePath, workspaceRoot, now);
     }
-  } catch (error: unknown) {
-    process.stderr.write(`[VibeGuard] Auto-snapshot skipped: ${String(error)}\n`);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`[VibeGuard] Auto-snapshot skipped: ${msg}\n`);
   }
 }
 
@@ -297,11 +344,11 @@ async function checkDefaultBranchReminder(
       return null;
     }
 
-    lastByRoot[workspaceRoot] = now;
-    await writeFile(stateFilePath, JSON.stringify(lastByRoot), 'utf8');
+    await updateCooldownTimestamp(stateFilePath, workspaceRoot, now);
     return `VibeGuard: You are editing application code directly on \`${branch}\` while remote \`origin\` is configured. Consider creating a feature branch (e.g. \`feat/...\` via the \`vibeguard-git-flow\` skill), or approve to continue on \`${branch}\`.`;
-  } catch (error: unknown) {
-    process.stderr.write(`[VibeGuard] Branch check skipped: ${String(error)}\n`);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`[VibeGuard] Branch check skipped: ${msg}\n`);
     return null;
   }
 }
@@ -327,7 +374,8 @@ export async function handlePreToolUse(
   const toolName = input.toolCall?.name ?? '';
   const args = input.toolCall?.args ?? {};
   const workspaceRoot = resolveWorkspaceDir(input);
-  await persistHookWorkspace(input, workspaceRoot, options?.dataDir);
+  const resolvedDataDir = options?.dataDir ?? resolvePluginDataDir([], process.env);
+  await persistHookWorkspace(input, workspaceRoot, resolvedDataDir);
 
   if (toolName === 'run_command') {
     const cmdLine = String(args.CommandLine ?? args.commandLine ?? args.command ?? '');
@@ -345,8 +393,7 @@ export async function handlePreToolUse(
       const now = options?.now ?? Date.now();
       const cooldownMs = options?.autoSnapshotCooldownMs ?? DEFAULT_COOLDOWN_MS;
       const stateFile =
-        options?.stateFilePath ??
-        path.join(process.env.PLUGIN_DATA || os.tmpdir(), 'vibeguard-autosnap-state.json');
+        options?.stateFilePath ?? path.join(resolvedDataDir, 'vibeguard-autosnap-state.json');
       await tryAutoSnapshotWithCooldown(workspaceRoot, cooldownMs, stateFile, now);
 
       if (health.docs['PRD.md'].status === 'missing') {
@@ -361,7 +408,7 @@ export async function handlePreToolUse(
         options?.branchReminderCooldownMs ?? DEFAULT_BRANCH_REMINDER_COOLDOWN_MS;
       const branchStateFile =
         options?.branchStateFilePath ??
-        path.join(process.env.PLUGIN_DATA || os.tmpdir(), 'vibeguard-branch-reminder-state.json');
+        path.join(resolvedDataDir, 'vibeguard-branch-reminder-state.json');
       const branchWarning = await checkDefaultBranchReminder(
         workspaceRoot,
         branchCooldownMs,

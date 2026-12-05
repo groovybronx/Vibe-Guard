@@ -45,6 +45,23 @@ describe('ruleTracker', () => {
     const rules = deriveRecommendedRules(state, 'en', 2);
     expect(rules).toHaveLength(1);
     expect(rules[0]?.id).toBe('radar:cost-loops');
+    expect(rules[0]?.count).toBe(4);
+  });
+
+  it('sums occurrences across rules sharing the same template before applying threshold', () => {
+    let state = createInitialTrackerState();
+    state = recordOccurrence(state, { kind: 'radar', ruleId: 'cost-loops/missing-deps' }, 100);
+    state = recordOccurrence(
+      state,
+      { kind: 'radar', ruleId: 'cost-loops/mutated-dependency' },
+      200,
+    );
+
+    const rules = deriveRecommendedRules(state, 'en', 2);
+    expect(rules).toHaveLength(1);
+    expect(rules[0]?.id).toBe('radar:cost-loops');
+    expect(rules[0]?.count).toBe(2);
+    expect(getPendingRuleCount(state, 'en', 2)).toBe(1);
   });
 
   it('tracks pending rule counts and updates syncedRuleIds cleanly', () => {

@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
-import { access, rm, writeFile } from 'node:fs/promises';
-import * as os from 'node:os';
+import { access, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -25,11 +24,79 @@ export interface GitCommandResult {
   errorMessage?: string;
 }
 
+export interface GitRunOptions {
+  env?: NodeJS.ProcessEnv;
+}
+
 export interface InitRepositoryResult {
   success: boolean;
   createdGitignore: boolean;
   committed: boolean;
   errorMessage?: string;
+}
+
+interface ExecErrorLike {
+  code?: string | number;
+  stdout?: string;
+  stderr?: string;
+  message?: string;
+}
+
+function asExecError(
+  error: Error | ExecErrorLike | string | number | boolean | null | undefined,
+): ExecErrorLike {
+  if (error !== null && typeof error === 'object') {
+    return error as ExecErrorLike;
+  }
+  return { message: String(error) };
+}
+
+function isEnoentError(
+  error: Error | ExecErrorLike | string | number | boolean | null | undefined,
+): boolean {
+  return asExecError(error).code === 'ENOENT';
+}
+
+/**
+ * Parses `git status --porcelain=v1 -z` output into workspace-relative file paths.
+ * Preserves spaces, quotes, and non-ASCII characters verbatim and handles renames/copies.
+ */
+export function parsePorcelainStatusZ(output: string): string[] {
+  if (output.length === 0) {
+    return [];
+  }
+
+  const tokens = output.split('\0');
+  const files: string[] = [];
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const entry = tokens[i];
+    if (!entry || entry.length <= 3) {
+      continue;
+    }
+    const statusX = entry[0] ?? ' ';
+    const statusY = entry[1] ?? ' ';
+    const filePath = entry.slice(3);
+    if (filePath.length > 0) {
+      files.push(filePath);
+    }
+    // For renames (R) and copies (C), `-z` emits the original path as the next NUL-delimited token.
+    if (statusX === 'R' || statusX === 'C' || statusY === 'R' || statusY === 'C') {
+      i += 1;
+    }
+  }
+
+  return files;
+}
+
+/**
+ * Parses NUL-delimited path lists (`git ls-files -z`, `git diff --name-only -z`).
+ */
+export function parseNullDelimitedPaths(output: string): string[] {
+  if (output.length === 0) {
+    return [];
+  }
+  return output.split('\0').filter((entry) => entry.length > 0);
 }
 
 /**
@@ -46,20 +113,17 @@ export class GitClient {
   /**
    * Executes a git subcommand safely and returns a structured result.
    */
-  public async run(
-    args: readonly string[],
-    envOverrides?: Readonly<Record<string, string | undefined>>,
-  ): Promise<GitCommandResult> {
+  public async run(args: readonly string[], options?: GitRunOptions): Promise<GitCommandResult> {
     try {
       const { stdout, stderr } = await execFileAsync('git', [...args], {
         cwd: this.workspaceRoot,
         timeout: GIT_TIMEOUT_MS,
         maxBuffer: GIT_MAX_BUFFER_BYTES,
-        env: envOverrides ? { ...process.env, ...envOverrides } : undefined,
+        env: options?.env ?? process.env,
       });
       return { ok: true, stdout, stderr };
-    } catch (error: unknown) {
-      const errObj = error as { stdout?: string; stderr?: string; message?: string };
+    } catch (error) {
+      const errObj = asExecError(error as Error);
       return {
         ok: false,
         stdout: typeof errObj.stdout === 'string' ? errObj.stdout : '',
@@ -96,16 +160,24 @@ export class GitClient {
 
     try {
       await access(gitignorePath);
-    } catch {
-      try {
-        await writeFile(gitignorePath, DEFAULT_GITIGNORE_CONTENT, 'utf8');
-        createdGitignore = true;
-      } catch (writeError: unknown) {
+    } catch (accessError) {
+      if (!isEnoentError(accessError as Error)) {
         return {
           success: false,
           createdGitignore: false,
           committed: false,
-          errorMessage: `Impossible de créer .gitignore : ${String(writeError)}`,
+          errorMessage: `Unable to inspect .gitignore: ${asExecError(accessError as Error).message ?? String(accessError)}`,
+        };
+      }
+      try {
+        await writeFile(gitignorePath, DEFAULT_GITIGNORE_CONTENT, 'utf8');
+        createdGitignore = true;
+      } catch (writeError) {
+        return {
+          success: false,
+          createdGitignore: false,
+          committed: false,
+          errorMessage: `Unable to create .gitignore: ${asExecError(writeError as Error).message ?? String(writeError)}`,
         };
       }
     }
@@ -122,7 +194,16 @@ export class GitClient {
           errorMessage: fallbackInit.stderr || fallbackInit.errorMessage || 'git init failed',
         };
       }
-      await this.run(['checkout', '-b', 'main']);
+      const checkoutMain = await this.run(['checkout', '-b', 'main']);
+      if (!checkoutMain.ok) {
+        return {
+          success: false,
+          createdGitignore,
+          committed: false,
+          errorMessage:
+            checkoutMain.stderr || checkoutMain.errorMessage || 'git checkout -b main failed',
+        };
+      }
     }
 
     const addResult = await this.run(['add', '-A']);
@@ -135,8 +216,9 @@ export class GitClient {
       };
     }
 
-    const statusResult = await this.run(['status', '--porcelain']);
-    const hasFilesToCommit = statusResult.ok && statusResult.stdout.trim().length > 0;
+    const statusResult = await this.run(['status', '--porcelain=v1', '-z']);
+    const hasFilesToCommit =
+      statusResult.ok && parsePorcelainStatusZ(statusResult.stdout).length > 0;
     const commitArgs = hasFilesToCommit
       ? ['commit', '-m', 'chore: initial commit (VibeGuard)']
       : ['commit', '--allow-empty', '-m', 'chore: initial commit (VibeGuard)'];
@@ -159,14 +241,17 @@ export class GitClient {
   }
 
   /**
-   * Returns NUL-delimited `git diff HEAD --numstat -z` (or `git diff --numstat -z` when no HEAD exists yet).
+   * Returns `git diff HEAD --numstat -z` (or `git diff --numstat -z` when no HEAD exists yet).
    */
   public async getNumstatDiff(): Promise<string> {
     const hasHead = await this.hasCommits();
     const args = hasHead ? ['diff', 'HEAD', '--numstat', '-z'] : ['diff', '--numstat', '-z'];
     const result = await this.run(args);
     if (!result.ok) {
-      throw new Error(result.stderr || result.errorMessage || 'git diff --numstat failed');
+      process.stderr.write(
+        `[VibeGuard Git] diff --numstat failed: ${result.stderr || result.errorMessage || 'unknown error'}\n`,
+      );
+      return '';
     }
     return result.stdout;
   }
@@ -177,12 +262,12 @@ export class GitClient {
   public async getUntrackedFiles(): Promise<string[]> {
     const result = await this.run(['ls-files', '--others', '--exclude-standard', '-z']);
     if (!result.ok) {
-      throw new Error(result.stderr || result.errorMessage || 'git ls-files failed');
-    }
-    if (result.stdout.length === 0) {
+      process.stderr.write(
+        `[VibeGuard Git] ls-files failed: ${result.stderr || result.errorMessage || 'unknown error'}\n`,
+      );
       return [];
     }
-    return result.stdout.split('\0').filter((entry) => entry.length > 0);
+    return parseNullDelimitedPaths(result.stdout);
   }
 
   /**
@@ -221,107 +306,47 @@ export class GitClient {
    * Adds `origin` (if absent) and pushes the target branch with upstream tracking.
    */
   public async addRemoteAndPush(remoteUrl: string, branch = 'main'): Promise<GitCommandResult> {
+    const trimmedUrl = remoteUrl.trim();
+    const trimmedBranch = branch.trim();
+    if (trimmedUrl.length === 0 || trimmedUrl.startsWith('-')) {
+      return {
+        ok: false,
+        stdout: '',
+        stderr: 'Invalid remote URL.',
+        errorMessage: 'Invalid remote URL.',
+      };
+    }
+    if (trimmedBranch.length === 0 || trimmedBranch.startsWith('-')) {
+      return {
+        ok: false,
+        stdout: '',
+        stderr: 'Invalid branch name.',
+        errorMessage: 'Invalid branch name.',
+      };
+    }
+
     const hasOrigin = await this.hasRemoteOrigin();
     if (!hasOrigin) {
-      const addResult = await this.run(['remote', 'add', '--', 'origin', remoteUrl]);
+      const addResult = await this.run(['remote', 'add', '--', 'origin', trimmedUrl]);
       if (!addResult.ok) {
         return addResult;
       }
     }
-    return this.run(['push', '-u', 'origin', '--', branch]);
+    return this.run(['push', '-u', 'origin', '--', trimmedBranch]);
   }
 
   /**
-   * Returns modified/untracked file paths from `git status --porcelain=v1 -z -uall`.
+   * Returns modified/untracked file paths from `git status --porcelain=v1 -uall -z`.
    */
   public async getDirtyFiles(): Promise<string[]> {
-    const result = await this.run(['status', '--porcelain=v1', '-z', '-uall']);
+    const result = await this.run(['status', '--porcelain=v1', '-uall', '-z']);
     if (!result.ok) {
-      throw new Error(result.stderr || result.errorMessage || 'git status failed');
-    }
-    if (result.stdout.length === 0) {
+      process.stderr.write(
+        `[VibeGuard Git] status failed: ${result.stderr || result.errorMessage || 'unknown error'}\n`,
+      );
       return [];
     }
-
-    const tokens = result.stdout.split('\0');
-    const files: string[] = [];
-    for (let i = 0; i < tokens.length; i += 1) {
-      const token = tokens[i];
-      if (!token || token.length <= 3) {
-        continue;
-      }
-      const xy = token.slice(0, 2);
-      files.push(token.slice(3));
-      // Porcelain v1 -z emits two NUL-terminated paths for renames/copies: new\0old\0
-      if (xy[0] === 'R' || xy[0] === 'C' || xy[1] === 'R' || xy[1] === 'C') {
-        i += 1;
-      }
-    }
-    return files;
-  }
-
-  /**
-   * Creates an isolated commit object capturing the full working tree (tracked + untracked,
-   * excluding ignored files) using a temporary `GIT_INDEX_FILE`.
-   * Returns `null` when the working tree matches `HEAD^{tree}` cleanly.
-   */
-  public async createWorkingTreeSnapshotCommit(message: string): Promise<string | null> {
-    const tempIndexPath = path.join(
-      os.tmpdir(),
-      `vibeguard-idx-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    const env = { GIT_INDEX_FILE: tempIndexPath };
-
-    try {
-      const readTreeResult = await this.run(['read-tree', 'HEAD'], env);
-      if (!readTreeResult.ok) {
-        throw new Error(
-          readTreeResult.stderr || readTreeResult.errorMessage || 'git read-tree failed',
-        );
-      }
-
-      const addResult = await this.run(['add', '-A'], env);
-      if (!addResult.ok) {
-        throw new Error(addResult.stderr || addResult.errorMessage || 'git add -A failed');
-      }
-
-      const writeTreeResult = await this.run(['write-tree'], env);
-      if (!writeTreeResult.ok) {
-        throw new Error(
-          writeTreeResult.stderr || writeTreeResult.errorMessage || 'git write-tree failed',
-        );
-      }
-      const treeSha = writeTreeResult.stdout.trim();
-
-      const headTreeResult = await this.run(['rev-parse', 'HEAD^{tree}']);
-      if (!headTreeResult.ok) {
-        throw new Error(
-          headTreeResult.stderr ||
-            headTreeResult.errorMessage ||
-            'git rev-parse HEAD^{tree} failed',
-        );
-      }
-      if (treeSha === headTreeResult.stdout.trim()) {
-        return null;
-      }
-
-      const commitTreeResult = await this.run([
-        'commit-tree',
-        treeSha,
-        '-p',
-        'HEAD',
-        '-m',
-        message,
-      ]);
-      if (!commitTreeResult.ok) {
-        throw new Error(
-          commitTreeResult.stderr || commitTreeResult.errorMessage || 'git commit-tree failed',
-        );
-      }
-      return commitTreeResult.stdout.trim();
-    } finally {
-      await rm(tempIndexPath, { force: true });
-    }
+    return parsePorcelainStatusZ(result.stdout);
   }
 
   /**

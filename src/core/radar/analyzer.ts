@@ -3,8 +3,22 @@ import * as path from 'node:path';
 import type { DiagnosticFinding } from '../types';
 import { ACTIVE_RULES, type RadarRule } from './rules';
 
+export interface RadarRuleErrorInfo {
+  filePath: string;
+  error: Error;
+}
+
+export interface AnalyzeDocumentOptions {
+  onRuleError?: (info: RadarRuleErrorInfo) => void;
+}
+
+interface NodeFsError {
+  code?: string;
+}
+
 const JS_TS_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx']);
 const IGNORED_DIRECTORIES = new Set(['node_modules', '.git', 'dist', '.next', 'build', 'coverage']);
+const SKIPPABLE_WALK_ERROR_CODES = new Set(['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM']);
 
 /**
  * Checks whether a file path is eligible for local Radar static analysis.
@@ -24,11 +38,13 @@ export function isSupportedRadarFile(filePath: string): boolean {
 /**
  * Runs local static analysis rules asynchronously on a single document.
  * Designed to stay well below the 150 ms per-file budget with zero network calls.
+ * Isolates individual rule failures while surfacing them via `options.onRuleError` or stderr.
  */
 export async function analyzeDocument(
   filePath: string,
   content: string,
   rules: readonly RadarRule[] = ACTIVE_RULES,
+  options?: AnalyzeDocumentOptions,
 ): Promise<DiagnosticFinding[]> {
   if (!isSupportedRadarFile(filePath) || content.trim().length === 0) {
     return [];
@@ -40,8 +56,15 @@ export async function analyzeDocument(
     try {
       const ruleFindings = rule({ filePath, content });
       findings.push(...ruleFindings);
-    } catch {
-      // Isolate individual rule failures so analysis never crashes
+    } catch (error) {
+      const normalized = error instanceof Error ? error : new Error(String(error));
+      if (options?.onRuleError) {
+        options.onRuleError({ filePath, error: normalized });
+      } else {
+        process.stderr.write(
+          `[VibeGuard Radar] Rule failed on ${filePath}: ${normalized.message}\n`,
+        );
+      }
     }
   }
 
@@ -50,13 +73,28 @@ export async function analyzeDocument(
 
 /**
  * Recursively collects workspace-relative file paths eligible for Radar static analysis,
- * skipping ignored build/dependency directories.
+ * skipping ignored build/dependency directories and unreadable/vanishing subdirectories.
  */
 export async function collectWorkspaceRadarFiles(workspaceRoot: string): Promise<string[]> {
   const results: string[] = [];
 
   async function walk(dir: string): Promise<void> {
-    const entries = await readdir(dir, { withFileTypes: true });
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch (error) {
+      const code = (error as NodeFsError).code;
+      if (code && SKIPPABLE_WALK_ERROR_CODES.has(code)) {
+        if (code === 'EACCES' || code === 'EPERM') {
+          process.stderr.write(
+            `[VibeGuard Radar] Skipping unreadable directory (${code}): ${dir}\n`,
+          );
+        }
+        return;
+      }
+      throw error;
+    }
+
     for (const entry of entries) {
       if (IGNORED_DIRECTORIES.has(entry.name)) {
         continue;

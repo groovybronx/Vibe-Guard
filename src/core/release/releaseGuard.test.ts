@@ -20,6 +20,9 @@ describe('releaseGuard', () => {
     );
     expect(pythonProfile).toEqual({ releaseType: 'python', version: '0.5.0' });
 
+    const requirementsPythonProfile = detectReleaseProjectProfile(['requirements.txt', 'app.py']);
+    expect(requirementsPythonProfile).toEqual({ releaseType: 'python', version: '0.1.0' });
+
     const simpleProfile = detectReleaseProjectProfile(['README.md']);
     expect(simpleProfile).toEqual({ releaseType: 'simple', version: '0.1.0' });
   });

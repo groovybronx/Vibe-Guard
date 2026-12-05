@@ -13,11 +13,13 @@ import {
 } from '../../core/cockpit/cockpitService';
 import {
   isExistingDirectory,
+  isPathWithinDirectory,
   isPluginDirectory,
   loadWorkspaceRegistry,
   recordActiveWorkspace,
   resolvePluginDataDir,
 } from '../../core/plugin/workspaceStore';
+import { detectExternalTools, type ExternalToolsStatus } from '../../core/setup/hooksGuard';
 import { STACK_PROFILES } from '../../core/stacks/stackRegistry';
 
 export const COCKPIT_RESOURCE_URI = 'ui://vibeguard/cockpit.html';
@@ -26,6 +28,7 @@ export const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
 export interface CockpitToolPayload extends CockpitSnapshot {
   workspaceResolved: boolean;
   availableWorkspaces: string[];
+  errorMessage?: string;
 }
 
 export interface CockpitActionToolPayload extends Omit<CockpitActionResult, 'snapshot'> {
@@ -56,7 +59,11 @@ export function resolveAppHtmlPath(): string {
   return path.resolve(__dirname, 'cockpit-app.html');
 }
 
-function buildUnresolvedSnapshot(availableWorkspaces: string[]): CockpitToolPayload {
+function buildUnresolvedSnapshot(
+  availableWorkspaces: string[],
+  externalTools: ExternalToolsStatus,
+  errorMessage?: string,
+): CockpitToolPayload {
   return {
     workspaceRoot: '',
     projectName: 'No active workspace',
@@ -92,30 +99,25 @@ function buildUnresolvedSnapshot(availableWorkspaces: string[]): CockpitToolPayl
     hasDependabot: false,
     blastRadius: null,
     snapshots: [],
-    externalTools: {
-      lefthook: false,
-      gitleaks: false,
-      gh: false,
-      installCommands: {
-        lefthook: 'brew install lefthook',
-        gitleaks: 'brew install gitleaks',
-        gh: 'brew install gh',
-      },
-    },
+    externalTools,
     setupActions: [],
     setupCards: [],
     workspaceResolved: false,
     availableWorkspaces,
+    ...(errorMessage ? { errorMessage } : {}),
   };
 }
 
 function formatSnapshotSummary(snap: CockpitToolPayload): string {
   if (!snap.workspaceResolved) {
+    const header = snap.errorMessage
+      ? `VibeGuard Cockpit — ${snap.errorMessage}`
+      : 'VibeGuard Cockpit — No active workspace detected.';
     const known =
       snap.availableWorkspaces.length > 0
         ? `Known workspaces: ${snap.availableWorkspaces.join(', ')}`
         : 'Pass `workspacePath` or select a workspace folder in the Cockpit UI.';
-    return `VibeGuard Cockpit — No active workspace detected.\n${known}`;
+    return `${header}\n${known}`;
   }
   const blast = snap.blastRadius
     ? `${snap.blastRadius.level} (${snap.blastRadius.changedFiles} files, +${snap.blastRadius.addedLines}/-${snap.blastRadius.deletedLines})`
@@ -142,6 +144,17 @@ function parseRootUriToPath(uri: string): string | null {
   }
 }
 
+function isFilesystemRoot(dirPath: string): boolean {
+  const resolved = path.resolve(dirPath);
+  return path.dirname(resolved) === resolved;
+}
+
+type StructuredContentValue = string | number | boolean | null | undefined | object;
+
+function toStructuredContent(payload: object): Record<string, StructuredContentValue> {
+  return payload as Record<string, StructuredContentValue>;
+}
+
 /**
  * Creates the VibeGuard MCP Server exposing:
  * - `ui://vibeguard/cockpit.html` (SEP-1865 MCP App UI resource)
@@ -160,14 +173,14 @@ export function createVibeGuardMcpServer(options?: {
 
   const readHtml =
     options?.readAppHtml ??
-    (async () => {
+    (async (): Promise<string> => {
       const htmlPath = resolveAppHtmlPath();
       return readFile(htmlPath, 'utf8');
     });
 
   const server = new McpServer({
     name: 'vibeguard',
-    version: '0.10.0',
+    version: '0.13.0',
   });
 
   async function collectMcpRoots(): Promise<string[]> {
@@ -200,6 +213,7 @@ export function createVibeGuardMcpServer(options?: {
   async function resolveWorkspaceContext(requested?: string): Promise<{
     workspaceRoot: string | null;
     availableWorkspaces: string[];
+    rejectionReason?: string;
   }> {
     const [mcpRoots, registry] = await Promise.all([
       collectMcpRoots(),
@@ -231,22 +245,80 @@ export function createVibeGuardMcpServer(options?: {
       }
     };
 
+    const trustedRoots: string[] = [];
+    const addTrustedRoot = (candidate: string | undefined): void => {
+      if (!candidate) {
+        return;
+      }
+      const resolved = path.resolve(candidate);
+      if (!trustedRoots.includes(resolved)) {
+        trustedRoots.push(resolved);
+      }
+    };
+
+    for (const r of mcpRoots) {
+      addAvailable(r);
+      addTrustedRoot(r);
+    }
+    for (const r of registryWorkspaces) {
+      addAvailable(r);
+      addTrustedRoot(r);
+    }
+    if (options?.defaultWorkspace) {
+      const resolvedDefault = path.resolve(options.defaultWorkspace);
+      if (await isExistingDirectory(resolvedDefault)) {
+        addAvailable(resolvedDefault);
+        addTrustedRoot(resolvedDefault);
+      }
+    }
+
     let selected: string | null = null;
 
     if (typeof requested === 'string' && requested.trim().length > 0) {
       const resolvedReq = path.resolve(requested.trim());
-      if (await isExistingDirectory(resolvedReq)) {
-        selected = resolvedReq;
-        addAvailable(resolvedReq);
-        await recordActiveWorkspace(dataDir, resolvedReq, { pluginRoot });
+      if (isFilesystemRoot(resolvedReq)) {
+        return {
+          workspaceRoot: null,
+          availableWorkspaces,
+          rejectionReason: 'Filesystem root is not allowed as a VibeGuard workspace.',
+        };
       }
-    }
+      if (await isPluginDirectory(resolvedReq, pluginRoot)) {
+        return {
+          workspaceRoot: null,
+          availableWorkspaces,
+          rejectionReason: 'Plugin installation directory cannot be inspected as a workspace.',
+        };
+      }
+      if (!(await isExistingDirectory(resolvedReq))) {
+        return {
+          workspaceRoot: null,
+          availableWorkspaces,
+          rejectionReason: 'Requested workspacePath does not exist or is not a directory.',
+        };
+      }
 
-    for (const r of mcpRoots) {
-      addAvailable(r);
-    }
-    for (const r of registryWorkspaces) {
-      addAvailable(r);
+      if (trustedRoots.length > 0) {
+        let isAuthorized = false;
+        for (const root of trustedRoots) {
+          if (await isPathWithinDirectory(resolvedReq, root)) {
+            isAuthorized = true;
+            break;
+          }
+        }
+        if (!isAuthorized) {
+          return {
+            workspaceRoot: null,
+            availableWorkspaces,
+            rejectionReason:
+              'Requested workspacePath is outside authorized MCP roots and registered workspaces.',
+          };
+        }
+      }
+
+      selected = resolvedReq;
+      addAvailable(resolvedReq);
+      await recordActiveWorkspace(dataDir, resolvedReq, { pluginRoot });
     }
 
     if (!selected && options?.defaultWorkspace) {
@@ -268,7 +340,11 @@ export function createVibeGuardMcpServer(options?: {
 
     if (!selected) {
       const cwd = path.resolve(process.cwd());
-      if ((await isExistingDirectory(cwd)) && !(await isPluginDirectory(cwd, pluginRoot))) {
+      if (
+        !isFilesystemRoot(cwd) &&
+        (await isExistingDirectory(cwd)) &&
+        !(await isPluginDirectory(cwd, pluginRoot))
+      ) {
         selected = cwd;
         addAvailable(cwd);
       }
@@ -278,9 +354,11 @@ export function createVibeGuardMcpServer(options?: {
   }
 
   async function buildCockpitPayload(requested?: string): Promise<CockpitToolPayload> {
-    const { workspaceRoot, availableWorkspaces } = await resolveWorkspaceContext(requested);
+    const { workspaceRoot, availableWorkspaces, rejectionReason } =
+      await resolveWorkspaceContext(requested);
     if (!workspaceRoot) {
-      return buildUnresolvedSnapshot(availableWorkspaces);
+      const externalTools = await detectExternalTools();
+      return buildUnresolvedSnapshot(availableWorkspaces, externalTools, rejectionReason);
     }
     const snapshot = await getCockpitSnapshot(workspaceRoot);
     return {
@@ -350,7 +428,7 @@ export function createVibeGuardMcpServer(options?: {
       const payload = await buildCockpitPayload(workspacePath);
       return {
         content: [{ type: 'text', text: formatSnapshotSummary(payload) }],
-        structuredContent: payload as unknown as Record<string, unknown>,
+        structuredContent: toStructuredContent(payload),
       };
     },
   );
@@ -373,7 +451,7 @@ export function createVibeGuardMcpServer(options?: {
       const payload = await buildCockpitPayload(workspacePath);
       return {
         content: [{ type: 'text', text: formatSnapshotSummary(payload) }],
-        structuredContent: payload as unknown as Record<string, unknown>,
+        structuredContent: toStructuredContent(payload),
       };
     },
   );
@@ -394,19 +472,26 @@ export function createVibeGuardMcpServer(options?: {
       },
     },
     async ({ workspacePath, action }) => {
-      const { workspaceRoot, availableWorkspaces } = await resolveWorkspaceContext(workspacePath);
+      const { workspaceRoot, availableWorkspaces, rejectionReason } =
+        await resolveWorkspaceContext(workspacePath);
       if (!workspaceRoot) {
-        const unresolved = buildUnresolvedSnapshot(availableWorkspaces);
+        const externalTools = await detectExternalTools();
+        const unresolved = buildUnresolvedSnapshot(
+          availableWorkspaces,
+          externalTools,
+          rejectionReason,
+        );
         const result: CockpitActionToolPayload = {
           ok: false,
-          message: 'No active workspace selected. Pick or enter a project path first.',
+          message:
+            rejectionReason ?? 'No active workspace selected. Pick or enter a project path first.',
           workspaceResolved: false,
           availableWorkspaces,
           snapshot: unresolved,
         };
         return {
           content: [{ type: 'text', text: result.message }],
-          structuredContent: result as unknown as Record<string, unknown>,
+          structuredContent: toStructuredContent(result),
         };
       }
 
@@ -425,7 +510,7 @@ export function createVibeGuardMcpServer(options?: {
       };
       return {
         content: [{ type: 'text', text: result.message }],
-        structuredContent: result as unknown as Record<string, unknown>,
+        structuredContent: toStructuredContent(result),
       };
     },
   );
@@ -443,8 +528,9 @@ async function startMcpServer(): Promise<void> {
 }
 
 if (typeof require !== 'undefined' && require.main === module) {
-  startMcpServer().catch((error: unknown) => {
-    process.stderr.write(`[VibeGuard MCP] Fatal startup error: ${String(error)}\n`);
+  startMcpServer().catch((error) => {
+    const msg = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`[VibeGuard MCP] Fatal startup error: ${msg}\n`);
     process.exit(1);
   });
 }

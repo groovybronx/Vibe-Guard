@@ -190,4 +190,60 @@ describe('mcpServer', () => {
       await Promise.all([client.close(), server.close()]);
     }
   });
+
+  it('rejects workspacePath outside authorized MCP roots and blocks actions on unauthorized paths', async () => {
+    const allowedDir = path.join(tempDir, 'allowed-project');
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'vg-mcp-outside-'));
+    mkdirSync(allowedDir, { recursive: true });
+
+    const server = createVibeGuardMcpServer({
+      defaultWorkspace: allowedDir,
+      dataDir,
+      pluginRoot: pluginDir,
+      readAppHtml: async () => '<html></html>',
+    });
+    const client = new Client({ name: 'security-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const cockpitRes = await client.callTool({
+        name: 'vibeguard_cockpit',
+        arguments: { workspacePath: outsideDir },
+      });
+      const sc = cockpitRes.structuredContent as {
+        workspaceResolved?: boolean;
+        errorMessage?: string;
+      };
+      expect(sc.workspaceResolved).toBe(false);
+      expect(sc.errorMessage).toContain('outside authorized');
+
+      const actionRes = await client.callTool({
+        name: 'vibeguard_app_action',
+        arguments: { workspacePath: outsideDir, action: 'initGit' },
+      });
+      const actionSc = actionRes.structuredContent as {
+        ok?: boolean;
+        workspaceResolved?: boolean;
+        message?: string;
+      };
+      expect(actionSc.ok).toBe(false);
+      expect(actionSc.workspaceResolved).toBe(false);
+      expect(actionSc.message).toContain('outside authorized');
+
+      const pluginRes = await client.callTool({
+        name: 'vibeguard_cockpit',
+        arguments: { workspacePath: pluginDir },
+      });
+      const pluginSc = pluginRes.structuredContent as {
+        workspaceResolved?: boolean;
+        errorMessage?: string;
+      };
+      expect(pluginSc.workspaceResolved).toBe(false);
+      expect(pluginSc.errorMessage).toContain('Plugin installation directory');
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
 });

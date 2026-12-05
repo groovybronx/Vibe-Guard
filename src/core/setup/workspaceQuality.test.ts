@@ -93,6 +93,42 @@ describe('gitignoreGenerator & workspaceQuality', () => {
     ]);
   });
 
+  it('parses VS Code JSONC settings and extensions with comments and trailing commas', () => {
+    const jsoncSettings = [
+      '{',
+      '  // Preserve user preference and URL',
+      '  "editor.formatOnSave": false,',
+      '  "custom.docsUrl": "https://example.com//docs",',
+      '  /* trailing comma below */',
+      '  "tabSize": 2,',
+      '}',
+    ].join('\n');
+
+    const settingsRes = mergeVscodeSettings(jsoncSettings);
+    expect(settingsRes.parseError).toBeUndefined();
+    expect(settingsRes.changed).toBe(true);
+    const parsedSettings = JSON.parse(settingsRes.nextContent) as Record<
+      string,
+      string | number | boolean
+    >;
+    expect(parsedSettings['editor.formatOnSave']).toBe(false);
+    expect(parsedSettings['custom.docsUrl']).toBe('https://example.com//docs');
+    expect(parsedSettings['files.eol']).toBe('\n');
+
+    const jsoncExtensions = [
+      '{',
+      '  // Recommended extensions',
+      '  "recommendations": [',
+      '    "esbenp.prettier-vscode",',
+      '  ],',
+      '}',
+    ].join('\n');
+    const extRes = mergeVscodeExtensions(jsoncExtensions, [STACK_PROFILES.node]);
+    expect(extRes.parseError).toBeUndefined();
+    expect(extRes.changed).toBe(true);
+    expect(extRes.added).toEqual(['editorconfig.editorconfig', 'dbaeumer.vscode-eslint']);
+  });
+
   it('applies full workspace quality baseline idempotently', async () => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-quality-'));
     try {

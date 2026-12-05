@@ -1,30 +1,43 @@
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import {
+  createInitialTrackerState,
+  deriveRecommendedRules,
+  recordOccurrence,
+} from '../agents/ruleTracker';
 import { inspectWorkspaceDocHealth, type WorkspaceDocHealth } from '../docs/docHealth';
+import { fileExists, readFileIfExists } from '../fs/fsHelpers';
 import { analyzeBlastRadius } from '../git/blastRadius';
-import { GitClient } from '../git/gitClient';
+import { GitClient, type InitRepositoryResult } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
 import { hasDependabotConfig } from '../github/githubSecurity';
+import { analyzeDocument, collectWorkspaceRadarFiles } from '../radar/analyzer';
 import {
   detectReleaseProjectProfile,
   generateReleaseGuardFiles,
   inspectReleaseSetup,
+  type ReleaseProjectProfile,
+  type ReleaseSetupStatus,
 } from '../release/releaseGuard';
-import { protectEnvInGitignore } from '../setup/envGuard';
+import { protectEnvInGitignore, type ProtectEnvResult } from '../setup/envGuard';
 import { hasDetectableCi, hasGithubWorkflow, writeGithubCiWorkflow } from '../setup/githubWorkflow';
 import {
   detectExternalTools,
   type ExternalToolsStatus,
   installLefthookHooks,
   writeLefthookConfig,
+  type WriteLefthookResult,
 } from '../setup/hooksGuard';
 import {
   buildSetupGuardCards,
   inspectSetupGuardFiles,
   type SetupGuardCard,
 } from '../setup/setupGuard';
-import { applyWorkspaceQualityBaseline } from '../setup/workspaceQuality';
-import { detectWorkspaceStacks } from '../stacks/stackRegistry';
+import {
+  applyWorkspaceQualityBaseline,
+  type WorkspaceQualityResult,
+} from '../setup/workspaceQuality';
+import { detectWorkspaceStacks, type StackProfile } from '../stacks/stackRegistry';
 import type { BlastRadiusReport, SnapshotMeta, VibeGuardConfig } from '../types';
 
 export type CockpitSetupActionId =
@@ -93,13 +106,50 @@ const DEFAULT_BLAST_CONFIG: VibeGuardConfig = {
   },
 };
 
-async function fileExists(targetPath: string): Promise<boolean> {
+const MAX_COCKPIT_RADAR_FILES = 200;
+const MAX_COCKPIT_RADAR_FILE_BYTES = 512 * 1024;
+
+async function inspectWorkspaceRadarMetrics(
+  workspaceRoot: string,
+  agentsMdContent: string | null,
+): Promise<{ criticalSecretsCount: number; pendingAgentsRuleCount: number }> {
+  let radarFiles: string[] = [];
   try {
-    await access(targetPath);
-    return true;
+    radarFiles = (await collectWorkspaceRadarFiles(workspaceRoot)).slice(
+      0,
+      MAX_COCKPIT_RADAR_FILES,
+    );
   } catch {
-    return false;
+    return { criticalSecretsCount: 0, pendingAgentsRuleCount: 0 };
   }
+
+  let criticalSecretsCount = 0;
+  let trackerState = createInitialTrackerState();
+
+  for (const relPath of radarFiles) {
+    const content = await readFileIfExists(path.join(workspaceRoot, relPath));
+    if (content === null || Buffer.byteLength(content, 'utf8') > MAX_COCKPIT_RADAR_FILE_BYTES) {
+      continue;
+    }
+    const findings = await analyzeDocument(relPath, content);
+    for (const finding of findings) {
+      if (finding.severity === 'critical') {
+        criticalSecretsCount += 1;
+      }
+      trackerState = recordOccurrence(trackerState, {
+        kind: 'radar',
+        ruleId: finding.ruleId,
+      });
+    }
+  }
+
+  const recommended = deriveRecommendedRules(trackerState, 'en', 2);
+  const existingAgents = agentsMdContent ?? '';
+  const pendingAgentsRuleCount = recommended.filter(
+    (rule) => !existingAgents.includes(rule.text),
+  ).length;
+
+  return { criticalSecretsCount, pendingAgentsRuleCount };
 }
 
 /**
@@ -118,8 +168,10 @@ export async function getCockpitSnapshot(workspaceRoot: string): Promise<Cockpit
     hasDependabot,
     releaseWorkflow,
     releaseConfig,
+    hasChangelog,
     externalTools,
     setupFiles,
+    agentsMdContent,
   ] = await Promise.all([
     inspectWorkspaceDocHealth(workspaceRoot),
     git.isRepository(),
@@ -128,11 +180,25 @@ export async function getCockpitSnapshot(workspaceRoot: string): Promise<Cockpit
     hasDependabotConfig(workspaceRoot),
     fileExists(path.join(workspaceRoot, '.github', 'workflows', 'release-please.yml')),
     fileExists(path.join(workspaceRoot, 'release-please-config.json')),
+    fileExists(path.join(workspaceRoot, 'CHANGELOG.md')),
     detectExternalTools(),
     inspectSetupGuardFiles(workspaceRoot),
+    readFileIfExists(path.join(workspaceRoot, 'AGENTS.md')),
   ]);
 
-  const hasReleaseGuard = releaseWorkflow || releaseConfig;
+  const releaseExistingPaths: string[] = [];
+  if (releaseWorkflow) {
+    releaseExistingPaths.push('.github/workflows/release-please.yml');
+  }
+  if (releaseConfig) {
+    releaseExistingPaths.push('release-please-config.json');
+  }
+  if (hasChangelog) {
+    releaseExistingPaths.push('CHANGELOG.md');
+  }
+  const hasReleaseGuard = inspectReleaseSetup(releaseExistingPaths).isConfigured;
+
+  const radarMetrics = await inspectWorkspaceRadarMetrics(workspaceRoot, agentsMdContent);
 
   let hasRemoteOrigin = false;
   let blastRadius: BlastRadiusReport | null = null;
@@ -190,7 +256,7 @@ export async function getCockpitSnapshot(workspaceRoot: string): Promise<Cockpit
     locale: 'en',
     isGitRepo,
     isEnvIgnored: setupFiles.isEnvIgnored,
-    criticalSecretsCount: 0,
+    criticalSecretsCount: radarMetrics.criticalSecretsCount,
     hasEditorConfig: setupFiles.hasEditorConfig,
     hasGitignore: setupFiles.hasGitignore,
     hasVscodeSettings: setupFiles.hasVscodeSettings,
@@ -209,7 +275,7 @@ export async function getCockpitSnapshot(workspaceRoot: string): Promise<Cockpit
     hasGhBinary: externalTools.gh,
     ghInstallCommand: externalTools.installCommands.gh,
     hasAgentsMd: docHealth.docs['AGENTS.md'].status !== 'missing',
-    pendingAgentsRuleCount: 0,
+    pendingAgentsRuleCount: radarMetrics.pendingAgentsRuleCount,
   });
 
   return {
@@ -226,6 +292,185 @@ export async function getCockpitSnapshot(workspaceRoot: string): Promise<Cockpit
     externalTools,
     setupActions,
     setupCards,
+  };
+}
+
+const RELEASE_CANDIDATE_FILES: readonly string[] = [
+  'package.json',
+  'pyproject.toml',
+  'go.mod',
+  'Cargo.toml',
+  'composer.json',
+  'pubspec.yaml',
+  '.github/workflows/release-please.yml',
+  'release-please-config.json',
+  'CHANGELOG.md',
+];
+
+export interface ApplyQualityExecutionResult {
+  stacks: readonly StackProfile[];
+  quality: WorkspaceQualityResult;
+}
+
+export interface SetupLefthookExecutionResult {
+  isGitRepo: boolean;
+  stacks: readonly StackProfile[];
+  tools: ExternalToolsStatus;
+  writeResult: WriteLefthookResult | null;
+  installWarning?: string;
+}
+
+export interface SetupReleaseExecutionResult {
+  profile: ReleaseProjectProfile;
+  defaultBranch: string;
+  status: ReleaseSetupStatus;
+  workflowPath: string;
+  changelogPath: string;
+  createdChangelog: boolean;
+}
+
+async function listExistingReleasePaths(workspaceRoot: string): Promise<string[]> {
+  const checked = await Promise.all(
+    RELEASE_CANDIDATE_FILES.map(async (rel) =>
+      (await fileExists(path.join(workspaceRoot, rel))) ? rel : null,
+    ),
+  );
+  return checked.filter((p): p is string => p !== null);
+}
+
+/**
+ * Initializes a Git repository with safe defaults (shared by IDE and MCP Cockpit).
+ */
+export async function executeInitGit(workspaceRoot: string): Promise<InitRepositoryResult> {
+  return new GitClient(workspaceRoot).initRepository();
+}
+
+/**
+ * Protects `.env*` entries in `.gitignore` (shared by IDE and MCP Cockpit).
+ */
+export async function executeProtectEnv(workspaceRoot: string): Promise<ProtectEnvResult> {
+  return protectEnvInGitignore(workspaceRoot);
+}
+
+/**
+ * Applies the polyglot workspace quality baseline (shared by IDE and MCP Cockpit).
+ */
+export async function executeApplyQuality(
+  workspaceRoot: string,
+): Promise<ApplyQualityExecutionResult> {
+  const detected = await detectWorkspaceStacks(workspaceRoot);
+  const quality = await applyWorkspaceQualityBaseline(workspaceRoot, detected.all);
+  return { stacks: detected.all, quality };
+}
+
+/**
+ * Configures `lefthook.yml` and installs Git hooks when the `lefthook` binary is available
+ * (shared by IDE and MCP Cockpit).
+ */
+export async function executeSetupLefthook(
+  workspaceRoot: string,
+  options: { overwrite?: boolean } = {},
+): Promise<SetupLefthookExecutionResult> {
+  const git = new GitClient(workspaceRoot);
+  const isGitRepo = await git.isRepository();
+  const [detected, tools] = await Promise.all([
+    detectWorkspaceStacks(workspaceRoot),
+    detectExternalTools(),
+  ]);
+
+  if (!isGitRepo) {
+    return {
+      isGitRepo: false,
+      stacks: detected.all,
+      tools,
+      writeResult: null,
+    };
+  }
+
+  const writeResult = await writeLefthookConfig(
+    workspaceRoot,
+    detected.all,
+    options.overwrite ?? true,
+  );
+  let installWarning: string | undefined;
+
+  if (writeResult.written && tools.lefthook) {
+    const installRes = await installLefthookHooks(workspaceRoot);
+    if (!installRes.installed && installRes.errorMessage) {
+      installWarning = installRes.errorMessage;
+    }
+  }
+
+  return {
+    isGitRepo: true,
+    stacks: detected.all,
+    tools,
+    writeResult,
+    installWarning,
+  };
+}
+
+/**
+ * Inspects whether Release & Changelog Guard files already exist in a workspace.
+ */
+export async function inspectWorkspaceReleaseSetup(
+  workspaceRoot: string,
+): Promise<ReleaseSetupStatus> {
+  const existingPaths = await listExistingReleasePaths(workspaceRoot);
+  return inspectReleaseSetup(existingPaths);
+}
+
+/**
+ * Generates and writes Release & Changelog Guard files (`release-please` + `CHANGELOG.md`)
+ * using the active Git branch (shared by IDE and MCP Cockpit).
+ */
+export async function executeSetupRelease(
+  workspaceRoot: string,
+): Promise<SetupReleaseExecutionResult> {
+  const git = new GitClient(workspaceRoot);
+  const existingPaths = await listExistingReleasePaths(workspaceRoot);
+  const status = inspectReleaseSetup(existingPaths);
+
+  const [pkg, py, cargo, pubspec, isRepo] = await Promise.all([
+    readFileIfExists(path.join(workspaceRoot, 'package.json')),
+    readFileIfExists(path.join(workspaceRoot, 'pyproject.toml')),
+    readFileIfExists(path.join(workspaceRoot, 'Cargo.toml')),
+    readFileIfExists(path.join(workspaceRoot, 'pubspec.yaml')),
+    git.isRepository(),
+  ]);
+  const profile = detectReleaseProjectProfile(existingPaths, pkg, py, {
+    cargoToml: cargo,
+    pubspecYaml: pubspec,
+  });
+  const currentBranch = isRepo ? await git.getCurrentBranch() : null;
+  const defaultBranch = currentBranch && currentBranch !== 'HEAD' ? currentBranch : 'main';
+  const generated = generateReleaseGuardFiles(profile, defaultBranch, {
+    hasExistingChangelog: status.hasChangelog,
+  });
+
+  const workflowPath = path.join(workspaceRoot, '.github', 'workflows', 'release-please.yml');
+  const changelogPath = path.join(workspaceRoot, 'CHANGELOG.md');
+  await mkdir(path.dirname(workflowPath), { recursive: true });
+  await Promise.all([
+    writeFile(workflowPath, generated.workflowYaml, 'utf8'),
+    writeFile(path.join(workspaceRoot, 'release-please-config.json'), generated.configJson, 'utf8'),
+    writeFile(
+      path.join(workspaceRoot, '.release-please-manifest.json'),
+      generated.manifestJson,
+      'utf8',
+    ),
+    ...(generated.changelogMd !== null
+      ? [writeFile(changelogPath, generated.changelogMd, 'utf8')]
+      : []),
+  ]);
+
+  return {
+    profile,
+    defaultBranch,
+    status,
+    workflowPath,
+    changelogPath,
+    createdChangelog: generated.changelogMd !== null,
   };
 }
 
@@ -278,7 +523,7 @@ export async function runCockpitAction(
   }
 
   if (action === 'initGit') {
-    const res = await git.initRepository();
+    const res = await executeInitGit(workspaceRoot);
     return {
       ok: res.success,
       message: res.success
@@ -289,7 +534,7 @@ export async function runCockpitAction(
   }
 
   if (action === 'protectEnv') {
-    const res = await protectEnvInGitignore(workspaceRoot);
+    const res = await executeProtectEnv(workspaceRoot);
     return {
       ok: true,
       message: res.changed
@@ -300,43 +545,36 @@ export async function runCockpitAction(
   }
 
   if (action === 'applyQuality') {
-    const detected = await detectWorkspaceStacks(workspaceRoot);
-    const res = await applyWorkspaceQualityBaseline(workspaceRoot, detected.all);
+    const { quality } = await executeApplyQuality(workspaceRoot);
     return {
       ok: true,
       message:
-        res.touchedFiles.length > 0
-          ? `Quality baseline updated: ${res.touchedFiles.join(', ')}.`
+        quality.touchedFiles.length > 0
+          ? `Quality baseline updated: ${quality.touchedFiles.join(', ')}.`
           : 'Workspace quality baseline is already up to date.',
-      warnings: res.warnings.length > 0 ? res.warnings : undefined,
+      warnings: quality.warnings.length > 0 ? quality.warnings : undefined,
       snapshot: await getCockpitSnapshot(workspaceRoot),
     };
   }
 
   if (action === 'setupLefthook') {
-    if (!(await git.isRepository())) {
+    const res = await executeSetupLefthook(workspaceRoot, { overwrite: true });
+    if (!res.isGitRepo) {
       return {
         ok: false,
         message: 'Initialize Git first before configuring Lefthook.',
         snapshot: await getCockpitSnapshot(workspaceRoot),
       };
     }
-    const [detected, tools] = await Promise.all([
-      detectWorkspaceStacks(workspaceRoot),
-      detectExternalTools(),
-    ]);
-    await writeLefthookConfig(workspaceRoot, detected.all, true);
     const warnings: string[] = [];
-    if (tools.lefthook) {
-      const installRes = await installLefthookHooks(workspaceRoot);
-      if (!installRes.installed && installRes.errorMessage) {
-        warnings.push(installRes.errorMessage);
-      }
-    } else {
-      warnings.push(`lefthook not found (${tools.installCommands.lefthook})`);
+    if (res.installWarning) {
+      warnings.push(res.installWarning);
     }
-    if (!tools.gitleaks) {
-      warnings.push(`gitleaks not found (${tools.installCommands.gitleaks})`);
+    if (!res.tools.lefthook) {
+      warnings.push(`lefthook not found (${res.tools.installCommands.lefthook})`);
+    }
+    if (!res.tools.gitleaks) {
+      warnings.push(`gitleaks not found (${res.tools.installCommands.gitleaks})`);
     }
     return {
       ok: true,
@@ -365,58 +603,10 @@ export async function runCockpitAction(
   }
 
   // action === 'setupRelease'
-  const candidateFiles = [
-    'package.json',
-    'pyproject.toml',
-    'go.mod',
-    'Cargo.toml',
-    'composer.json',
-    'pubspec.yaml',
-    '.github/workflows/release-please.yml',
-    'release-please-config.json',
-    'CHANGELOG.md',
-  ];
-  const existingPaths = (
-    await Promise.all(
-      candidateFiles.map(async (rel) =>
-        (await fileExists(path.join(workspaceRoot, rel))) ? rel : null,
-      ),
-    )
-  ).filter((p): p is string => p !== null);
-
-  const status = inspectReleaseSetup(existingPaths);
-  const [pkg, py, cargo, pubspec] = await Promise.all([
-    readFile(path.join(workspaceRoot, 'package.json'), 'utf8').catch(() => null),
-    readFile(path.join(workspaceRoot, 'pyproject.toml'), 'utf8').catch(() => null),
-    readFile(path.join(workspaceRoot, 'Cargo.toml'), 'utf8').catch(() => null),
-    readFile(path.join(workspaceRoot, 'pubspec.yaml'), 'utf8').catch(() => null),
-  ]);
-  const profile = detectReleaseProjectProfile(existingPaths, pkg, py, {
-    cargoToml: cargo,
-    pubspecYaml: pubspec,
-  });
-  const generated = generateReleaseGuardFiles(profile, 'main', {
-    hasExistingChangelog: status.hasChangelog,
-  });
-
-  const wfPath = path.join(workspaceRoot, '.github', 'workflows', 'release-please.yml');
-  await mkdir(path.dirname(wfPath), { recursive: true });
-  await Promise.all([
-    writeFile(wfPath, generated.workflowYaml, 'utf8'),
-    writeFile(path.join(workspaceRoot, 'release-please-config.json'), generated.configJson, 'utf8'),
-    writeFile(
-      path.join(workspaceRoot, '.release-please-manifest.json'),
-      generated.manifestJson,
-      'utf8',
-    ),
-    ...(generated.changelogMd !== null
-      ? [writeFile(path.join(workspaceRoot, 'CHANGELOG.md'), generated.changelogMd, 'utf8')]
-      : []),
-  ]);
-
+  const res = await executeSetupRelease(workspaceRoot);
   return {
     ok: true,
-    message: `Release & Changelog Guard configured (${profile.releaseType} v${profile.version}).`,
+    message: `Release & Changelog Guard configured (${res.profile.releaseType} v${res.profile.version}).`,
     snapshot: await getCockpitSnapshot(workspaceRoot),
   };
 }

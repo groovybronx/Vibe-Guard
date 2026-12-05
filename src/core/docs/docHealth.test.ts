@@ -136,6 +136,76 @@ describe('docHealth', () => {
     }
   });
 
+  it('ignores headings and checkboxes inside fenced code blocks', () => {
+    const md = [
+      '# PRD',
+      '',
+      '## Real Milestone',
+      '- [x] Real done task',
+      '',
+      '```markdown',
+      '## Fake Milestone Inside Backticks',
+      '- [ ] Fake pending task',
+      '```',
+      '',
+      '~~~md',
+      '### Fake Milestone Inside Tildes',
+      '- [ ] Another fake task',
+      '~~~',
+      '',
+      '- [ ] Real pending task',
+    ].join('\n');
+
+    const progress = parsePrdProgress(md);
+    expect(progress.total).toBe(2);
+    expect(progress.done).toBe(1);
+    expect(progress.nextTask).toBe('Real pending task');
+    expect(progress.milestones).toHaveLength(1);
+    expect(progress.milestones[0]?.title).toBe('Real Milestone');
+
+    expect(
+      validateDocStructure(
+        'PRD.md',
+        '# PRD\n\nLong enough description line one.\n```md\n## Fake heading inside code\n```\nLine four here.\n',
+      ),
+    ).toEqual(['missing-section-headings']);
+  });
+
+  it('sorts YYYYMMDD-* plan directories ahead of undated folders', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-dochealth-order-'));
+    try {
+      await mkdir(path.join(tmpDir, '.git'), { recursive: true });
+      await writeFile(path.join(tmpDir, '.editorconfig'), 'root = true\n', 'utf8');
+      await writeFile(path.join(tmpDir, 'lefthook.yml'), 'pre-commit:\n', 'utf8');
+      await writeFile(
+        path.join(tmpDir, 'PRD.md'),
+        '# Demo PRD\n\n## Vision\nDetailed product framing text here.\n',
+        'utf8',
+      );
+
+      await mkdir(path.join(tmpDir, 'docs', 'plan', 'zzz-scratch'), { recursive: true });
+      await writeFile(
+        path.join(tmpDir, 'docs', 'plan', 'zzz-scratch', 'plan.md'),
+        '# Scratch\n\n## Notes\n- [ ] Scratch item\n',
+        'utf8',
+      );
+
+      await mkdir(path.join(tmpDir, 'docs', 'plan', '20261204-real-plan'), { recursive: true });
+      await writeFile(
+        path.join(tmpDir, 'docs', 'plan', '20261204-real-plan', 'plan.md'),
+        '# Real Plan\n\n## Lot 1\n- [ ] Real task\n',
+        'utf8',
+      );
+
+      const health = await inspectWorkspaceDocHealth(tmpDir);
+      expect(health.activePlanPath).toBe('docs/plan/20261204-real-plan/plan.md');
+      expect(health.prdProgress.nextTask).toBe('Real task');
+      expect(health.structureWarningsCount).toBe(0);
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('validates structural section headings on ready docs', () => {
     expect(validateDocStructure('PRD.md', null)).toEqual([]);
     expect(validateDocStructure('PRD.md', '# Short\nTODO\n')).toEqual([]);
