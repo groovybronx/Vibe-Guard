@@ -1,9 +1,16 @@
+import { constants as fsConstants } from 'node:fs';
+import { lstat, open } from 'node:fs/promises';
 import * as path from 'node:path';
 import { inspectWorkspaceDocHealth } from '../docs/docHealth';
 import { atomicWriteFile, readFileIfExists, withFileLock } from '../fs/fsHelpers';
 import { GitClient } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
-import { recordActiveWorkspace, resolvePluginDataDir } from './workspaceStore';
+import { analyzeDocument, isSupportedRadarFile } from '../radar/analyzer';
+import {
+  isPathWithinDirectory,
+  recordActiveWorkspace,
+  resolvePluginDataDir,
+} from './workspaceStore';
 
 export interface CommonHookInput {
   conversationId?: string;
@@ -424,10 +431,70 @@ export async function handlePreToolUse(
   return { decision: 'allow' };
 }
 
+const MAX_STOP_RADAR_FILE_BYTES = 512 * 1024;
+
+/**
+ * Safely reads a workspace-relative file for Stop-hook Radar analysis:
+ * rejects symlinks, enforces workspace containment, checks size before reading,
+ * verifies inode identity after opening, and bounds the read to MAX_STOP_RADAR_FILE_BYTES.
+ */
+async function readBoundedWorkspaceFile(
+  workspaceRoot: string,
+  relPath: string,
+): Promise<string | null> {
+  if (!relPath || path.isAbsolute(relPath)) {
+    return null;
+  }
+  const candidatePath = path.resolve(workspaceRoot, relPath);
+  if (!(await isPathWithinDirectory(candidatePath, workspaceRoot))) {
+    return null;
+  }
+
+  const lst = await lstat(candidatePath);
+  if (lst.isSymbolicLink() || !lst.isFile() || lst.size > MAX_STOP_RADAR_FILE_BYTES) {
+    return null;
+  }
+
+  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
+  const handle = await open(candidatePath, fsConstants.O_RDONLY | noFollowFlag);
+  try {
+    const st = await handle.stat();
+    if (
+      !st.isFile() ||
+      st.ino !== lst.ino ||
+      st.dev !== lst.dev ||
+      st.size > MAX_STOP_RADAR_FILE_BYTES
+    ) {
+      return null;
+    }
+
+    const buffer = Buffer.allocUnsafe(MAX_STOP_RADAR_FILE_BYTES + 1);
+    let totalBytes = 0;
+    while (totalBytes <= MAX_STOP_RADAR_FILE_BYTES) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        totalBytes,
+        MAX_STOP_RADAR_FILE_BYTES + 1 - totalBytes,
+        totalBytes,
+      );
+      if (bytesRead === 0) {
+        break;
+      }
+      totalBytes += bytesRead;
+    }
+    if (totalBytes > MAX_STOP_RADAR_FILE_BYTES) {
+      return null;
+    }
+    return buffer.subarray(0, totalBytes).toString('utf8');
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * Handles Antigravity `Stop` hook (max 1 gentle continuation):
- * Reminds the agent to verify checks and update `PRD.md` if source code changed
- * without touching `PRD.md` yet. Strictly prevents infinite loops.
+ * Reminds the agent to verify checks, fix Radar findings, and update `PRD.md`
+ * if source code changed without touching `PRD.md` yet. Strictly prevents infinite loops.
  */
 export async function handleStop(
   input: StopInput,
@@ -452,32 +519,71 @@ export async function handleStop(
   }
 
   const dirtyFiles = await git.getDirtyFiles();
-  const hasCodeChanges = dirtyFiles.some((file) => !isDocumentationOrConfigPath(file));
-  if (!hasCodeChanges) {
-    return { decision: 'allow' };
+  const radarSamples: string[] = [];
+  let radarTotal = 0;
+  for (const relPath of dirtyFiles.slice(0, 20)) {
+    const normalizedRel = relPath.replace(/\\/g, '/');
+    if (
+      !isSupportedRadarFile(normalizedRel) ||
+      /\.(test|spec)\.[cm]?[jt]sx?$/i.test(normalizedRel) ||
+      /(^|\/)fixtures\//i.test(normalizedRel)
+    ) {
+      continue;
+    }
+    try {
+      const content = await readBoundedWorkspaceFile(workspaceRoot, relPath);
+      if (content === null) {
+        continue;
+      }
+      const findings = await analyzeDocument(relPath, content);
+      for (const finding of findings) {
+        radarTotal += 1;
+        if (radarSamples.length < 3) {
+          radarSamples.push(
+            `${relPath}:${finding.range.start.line + 1} [${finding.severity}] ${finding.ruleId}`,
+          );
+        }
+      }
+    } catch {
+      // Ignore unreadable, symlinked, or deleted dirty paths in Stop hook
+    }
   }
 
-  const planOrPrdTouched = dirtyFiles.some((file) => {
-    const normalized = file.replace(/\\/g, '/');
-    return (
-      path.posix.basename(normalized) === 'PRD.md' ||
-      /docs\/plan\/[^/]+\/plan\.md$/.test(normalized)
+  const reminders: string[] = [];
+  if (radarTotal > 0) {
+    reminders.push(
+      `VibeGuard Radar Stop Check: Found ${radarTotal} issue(s) in modified files (${radarSamples.join('; ')}). Review or fix before concluding.`,
     );
-  });
-  if (planOrPrdTouched) {
-    return { decision: 'allow' };
   }
 
-  const health = await inspectWorkspaceDocHealth(workspaceRoot);
-  if (
-    health.docs['PRD.md'].status === 'ready' &&
-    health.prdProgress.total > 0 &&
-    health.prdProgress.done < health.prdProgress.total
-  ) {
-    const targetDoc = health.activePlanPath ?? 'PRD.md';
+  const hasCodeChanges = dirtyFiles.some((file) => !isDocumentationOrConfigPath(file));
+  if (hasCodeChanges) {
+    const planOrPrdTouched = dirtyFiles.some((file) => {
+      const normalized = file.replace(/\\/g, '/');
+      return (
+        path.posix.basename(normalized) === 'PRD.md' ||
+        /docs\/plan\/[^/]+\/plan\.md$/.test(normalized)
+      );
+    });
+    if (!planOrPrdTouched) {
+      const health = await inspectWorkspaceDocHealth(workspaceRoot);
+      if (
+        health.docs['PRD.md'].status === 'ready' &&
+        health.prdProgress.total > 0 &&
+        health.prdProgress.done < health.prdProgress.total
+      ) {
+        const targetDoc = health.activePlanPath ?? 'PRD.md';
+        reminders.push(
+          `VibeGuard Stop Check: Source files were modified. Before concluding, confirm relevant lint/typecheck/tests passed and update completed checkboxes in ${targetDoc} (plus README.md and AGENTS.md if needed).`,
+        );
+      }
+    }
+  }
+
+  if (reminders.length > 0) {
     return {
       decision: 'continue',
-      reason: `VibeGuard Stop Check: Source files were modified. Before concluding, confirm relevant lint/typecheck/tests passed and update completed checkboxes in ${targetDoc} (plus README.md and AGENTS.md if needed).`,
+      reason: reminders.join(' '),
     };
   }
 

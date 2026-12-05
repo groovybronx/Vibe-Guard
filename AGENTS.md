@@ -43,3 +43,17 @@ Tu collabores au développement de **VibeGuard**, un **compagnon de workflow, d'
 - TypeScript strict, **zéro `any`** implicite ou explicite (`unknown` + type guards uniquement aux frontières I/O).
 - Zéro fallback silencieux : toute erreur Git, API ou filesystem est gérée, journalisée ou remontée clairement sans jamais faire planter l'IDE.
 - Code, commentaires, identifiants et messages de commit en **anglais** (Conventional Commits) ; échanges utilisateur en **français**.
+
+<!-- VIBEGUARD:START -->
+
+## VibeGuard — Learned Project Rules
+
+_Last updated: 2026-12-05_
+
+- **Detected stack:** TypeScript, Vitest
+- **Validation commands:** `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`
+
+- **Conventional Commits:** Always prefix commit messages with `feat:`, `fix:`, `refactor:`, `docs:`, or `chore:` so `release-please` and `CHANGELOG.md` update automatically.
+- No recurring issues detected yet.
+
+<!-- VIBEGUARD:END -->

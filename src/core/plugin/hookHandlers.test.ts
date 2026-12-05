@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -205,5 +205,106 @@ describe('hookHandlers', () => {
       },
     );
     expect(featureBranchEdit.decision).toBe('allow');
+  });
+
+  it('surfaces Radar findings on dirty files once in handleStop and respects continuationActive', async () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), 'vg-stop-radar-'));
+    try {
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tempDir });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tempDir });
+      writeFileSync(path.join(tempDir, 'README.md'), '# Test\n', 'utf8');
+      execFileSync('git', ['add', '-A'], { cwd: tempDir });
+      execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+      writeFileSync(
+        path.join(tempDir, 'leak.ts'),
+        'export const key = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+        'utf8',
+      );
+
+      const { handleStop } = await import('./hookHandlers');
+      const firstStop = await handleStop(
+        { cwd: tempDir, continuationActive: false },
+        { dataDir: path.join(tempDir, '.vg-data') },
+      );
+      expect(firstStop.decision).toBe('continue');
+      expect(firstStop.reason).toContain('VibeGuard Radar Stop Check');
+
+      const secondStop = await handleStop(
+        { cwd: tempDir, continuationActive: true },
+        { dataDir: path.join(tempDir, '.vg-data') },
+      );
+      expect(secondStop.decision).toBe('allow');
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('combines Radar findings and unfinished PRD reminder in a single handleStop continuation', async () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), 'vg-stop-combined-'));
+    try {
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tempDir });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tempDir });
+      writeFileSync(
+        path.join(tempDir, 'PRD.md'),
+        '# Demo PRD\n\n## MVP\n- [x] Init\n- [ ] Pending item\n\nLong enough description for ready status.\n',
+        'utf8',
+      );
+      execFileSync('git', ['add', '-A'], { cwd: tempDir });
+      execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+      writeFileSync(
+        path.join(tempDir, 'leak.ts'),
+        'export const key = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+        'utf8',
+      );
+
+      const res = await handleStop(
+        { cwd: tempDir, continuationActive: false },
+        { dataDir: path.join(tempDir, '.vg-data') },
+      );
+      expect(res.decision).toBe('continue');
+      expect(res.reason).toContain('leak.ts');
+      expect(res.reason).toContain('PRD.md');
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects dirty symlinks targeting files outside the workspace and skips files > 512 KiB in handleStop', async () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), 'vg-stop-symlink-'));
+    const externalDir = mkdtempSync(path.join(os.tmpdir(), 'vg-stop-ext-'));
+    try {
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tempDir });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tempDir });
+      writeFileSync(path.join(tempDir, 'README.md'), '# Test\n', 'utf8');
+      execFileSync('git', ['add', '-A'], { cwd: tempDir });
+      execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+      const externalSecret = path.join(externalDir, 'secret.ts');
+      writeFileSync(
+        externalSecret,
+        'export const key = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+        'utf8',
+      );
+      symlinkSync(externalSecret, path.join(tempDir, 'leaked.ts'));
+
+      const hugeContent =
+        '// '.padEnd(520 * 1024, 'a') +
+        '\nexport const key = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n';
+      writeFileSync(path.join(tempDir, 'huge.ts'), hugeContent, 'utf8');
+
+      const res = await handleStop(
+        { cwd: tempDir, continuationActive: false },
+        { dataDir: path.join(tempDir, '.vg-data') },
+      );
+      expect(res.decision).toBe('allow');
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+      rmSync(externalDir, { recursive: true, force: true });
+    }
   });
 });

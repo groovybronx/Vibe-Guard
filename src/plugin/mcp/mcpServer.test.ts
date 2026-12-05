@@ -246,4 +246,49 @@ describe('mcpServer', () => {
       await Promise.all([client.close(), server.close()]);
     }
   });
+
+  it('executes setupDebug, syncAgents, and scanRadar via vibeguard_app_action', async () => {
+    const projectDir = path.join(tempDir, 'parity-project');
+    mkdirSync(projectDir);
+    writeFileSync(path.join(projectDir, 'package.json'), '{"name":"mcp-parity"}\n', 'utf8');
+    writeFileSync(
+      path.join(projectDir, 'leak.ts'),
+      'export const k = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+      'utf8',
+    );
+
+    const server = createVibeGuardMcpServer({
+      dataDir,
+      defaultWorkspace: projectDir,
+      pluginRoot: pluginDir,
+      readAppHtml: async () => '<html></html>',
+    });
+    const client = new Client({ name: 'parity-client', version: '1.0.0' }, { capabilities: {} });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const debugRes = await client.callTool({
+        name: 'vibeguard_app_action',
+        arguments: { action: 'setupDebug' },
+      });
+      expect((debugRes.structuredContent as { ok?: boolean }).ok).toBe(true);
+
+      const syncRes = await client.callTool({
+        name: 'vibeguard_app_action',
+        arguments: { action: 'syncAgents' },
+      });
+      expect((syncRes.structuredContent as { ok?: boolean }).ok).toBe(true);
+
+      const radarRes = await client.callTool({
+        name: 'vibeguard_app_action',
+        arguments: { action: 'scanRadar' },
+      });
+      const radarSc = radarRes.structuredContent as { ok?: boolean; warnings?: string[] };
+      expect(radarSc.ok).toBe(true);
+      expect(radarSc.warnings?.length).toBeGreaterThan(0);
+    } finally {
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
 });

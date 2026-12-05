@@ -7,10 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.13.1](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.13.0...vibeguard-antigravity-v0.13.1) (2026-12-05)
 
-
 ### Bug Fixes
 
-* complete 20261204 code audit remediation plan ([#19](https://github.com/groovybronx/Vibe-Guard/issues/19)) ([d7a55fe](https://github.com/groovybronx/Vibe-Guard/commit/d7a55fe9f1735c8b27ec4acb8396c5b8cc04a424))
+- complete 20261204 code audit remediation plan ([#19](https://github.com/groovybronx/Vibe-Guard/issues/19)) ([d7a55fe](https://github.com/groovybronx/Vibe-Guard/commit/d7a55fe9f1735c8b27ec4acb8396c5b8cc04a424))
 
 ## [0.13.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.12.0...vibeguard-antigravity-v0.13.0) (2026-12-04)
 

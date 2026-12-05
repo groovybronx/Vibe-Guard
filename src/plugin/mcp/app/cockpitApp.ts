@@ -103,6 +103,14 @@ function mapSetupTargetToMcpAction(target: SetupGuardActionTarget): string | nul
       return 'setupCi';
     case 'initReleaseGuard':
       return 'setupRelease';
+    case 'initDebugConfig':
+      return 'setupDebug';
+    case 'syncAgentsMd':
+      return 'syncAgents';
+    case 'configureGithubSecurity':
+      return 'githubSecurity';
+    case 'scanRadar':
+      return 'scanRadar';
     default:
       return null;
   }

@@ -1,8 +1,17 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
+  buildManagedSection,
+  buildPolyglotProjectContext,
+  hasSyncChanges,
+  mergeAgentsMarkdown,
+  VIBEGUARD_END_MARKER,
+  VIBEGUARD_START_MARKER,
+} from '../agents/agentsSync';
+import {
   createInitialTrackerState,
   deriveRecommendedRules,
+  type RecommendedRule,
   recordOccurrence,
 } from '../agents/ruleTracker';
 import { inspectWorkspaceDocHealth, type WorkspaceDocHealth } from '../docs/docHealth';
@@ -10,7 +19,13 @@ import { fileExists, readFileIfExists } from '../fs/fsHelpers';
 import { analyzeBlastRadius } from '../git/blastRadius';
 import { GitClient, type InitRepositoryResult } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
-import { hasDependabotConfig } from '../github/githubSecurity';
+import {
+  configureGithubRepoSecurity,
+  createGhCliTransport,
+  hasDependabotConfig,
+  parseGithubOwnerRepo,
+  writeDependabotConfig,
+} from '../github/githubSecurity';
 import { isPathWithinDirectory } from '../plugin/workspaceStore';
 import { analyzeDocument, collectWorkspaceRadarFiles } from '../radar/analyzer';
 import {
@@ -20,6 +35,7 @@ import {
   type ReleaseProjectProfile,
   type ReleaseSetupStatus,
 } from '../release/releaseGuard';
+import { detectWorkspaceStack, writeLaunchConfig } from '../setup/debugConfig';
 import { protectEnvInGitignore, type ProtectEnvResult } from '../setup/envGuard';
 import { hasDetectableCi, hasGithubWorkflow, writeGithubCiWorkflow } from '../setup/githubWorkflow';
 import {
@@ -74,7 +90,11 @@ export type CockpitActionName =
   | 'applyQuality'
   | 'setupLefthook'
   | 'setupCi'
-  | 'setupRelease';
+  | 'setupRelease'
+  | 'setupDebug'
+  | 'syncAgents'
+  | 'githubSecurity'
+  | 'scanRadar';
 
 export interface CockpitActionResult {
   ok: boolean;
@@ -109,22 +129,43 @@ const DEFAULT_BLAST_CONFIG: VibeGuardConfig = {
 
 const MAX_COCKPIT_RADAR_FILES = 200;
 const MAX_COCKPIT_RADAR_FILE_BYTES = 512 * 1024;
+const LEARNED_RULE_LINE_RE = /^- (.+?) _\(x(\d+)\)_$/;
 
-async function inspectWorkspaceRadarMetrics(
-  workspaceRoot: string,
-  agentsMdContent: string | null,
-): Promise<{ criticalSecretsCount: number; pendingAgentsRuleCount: number }> {
-  let radarFiles: string[] = [];
+interface WorkspaceRadarScanResult {
+  scannedCount: number;
+  omittedCount: number;
+  failedFiles: Array<{ relPath: string; message: string }>;
+  findingsCount: number;
+  criticalCount: number;
+  sampleWarnings: string[];
+  recommendedRules: RecommendedRule[];
+}
+
+async function runWorkspaceRadarScan(workspaceRoot: string): Promise<WorkspaceRadarScanResult> {
+  let allRadarFiles: string[] = [];
   try {
-    radarFiles = (await collectWorkspaceRadarFiles(workspaceRoot)).slice(
-      0,
-      MAX_COCKPIT_RADAR_FILES,
-    );
-  } catch {
-    return { criticalSecretsCount: 0, pendingAgentsRuleCount: 0 };
+    allRadarFiles = await collectWorkspaceRadarFiles(workspaceRoot);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      scannedCount: 0,
+      omittedCount: 0,
+      failedFiles: [{ relPath: '.', message }],
+      findingsCount: 0,
+      criticalCount: 0,
+      sampleWarnings: [],
+      recommendedRules: [],
+    };
   }
 
-  let criticalSecretsCount = 0;
+  const radarFiles = allRadarFiles.slice(0, MAX_COCKPIT_RADAR_FILES);
+  const omittedCount = Math.max(0, allRadarFiles.length - radarFiles.length);
+
+  let scannedCount = 0;
+  let findingsCount = 0;
+  let criticalCount = 0;
+  const failedFiles: Array<{ relPath: string; message: string }> = [];
+  const sampleWarnings: string[] = [];
   let trackerState = createInitialTrackerState();
 
   for (const relPath of radarFiles) {
@@ -133,10 +174,17 @@ async function inspectWorkspaceRadarMetrics(
       if (content === null || Buffer.byteLength(content, 'utf8') > MAX_COCKPIT_RADAR_FILE_BYTES) {
         continue;
       }
+      scannedCount += 1;
       const findings = await analyzeDocument(relPath, content);
       for (const finding of findings) {
+        findingsCount += 1;
         if (finding.severity === 'critical') {
-          criticalSecretsCount += 1;
+          criticalCount += 1;
+        }
+        if (sampleWarnings.length < 5) {
+          sampleWarnings.push(
+            `${relPath}:${finding.range.start.line + 1} [${finding.severity}] ${finding.ruleId}`,
+          );
         }
         trackerState = recordOccurrence(trackerState, {
           kind: 'radar',
@@ -145,17 +193,86 @@ async function inspectWorkspaceRadarMetrics(
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      failedFiles.push({ relPath, message });
       process.stderr.write(`[VibeGuard Cockpit] Failed to scan "${relPath}": ${message}\n`);
     }
   }
 
-  const recommended = deriveRecommendedRules(trackerState, 'en', 2);
+  return {
+    scannedCount,
+    omittedCount,
+    failedFiles,
+    findingsCount,
+    criticalCount,
+    sampleWarnings,
+    recommendedRules: deriveRecommendedRules(trackerState, 'en', 2),
+  };
+}
+
+function extractExistingLearnedRules(existingAgents: string | null): RecommendedRule[] {
+  if (!existingAgents) {
+    return [];
+  }
+  const startIdx = existingAgents.indexOf(VIBEGUARD_START_MARKER);
+  const endIdx = existingAgents.indexOf(VIBEGUARD_END_MARKER);
+  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
+    return [];
+  }
+  const managedSlice = existingAgents.slice(startIdx + VIBEGUARD_START_MARKER.length, endIdx);
+  const rules: RecommendedRule[] = [];
+  for (const rawLine of managedSlice.split(/\r?\n/)) {
+    const match = LEARNED_RULE_LINE_RE.exec(rawLine.trim());
+    if (!match) {
+      continue;
+    }
+    const text = match[1].trim();
+    const count = Number.parseInt(match[2], 10);
+    rules.push({
+      id: `existing:${rules.length}`,
+      category: 'radar',
+      count: Number.isFinite(count) && count > 0 ? count : 1,
+      text,
+    });
+  }
+  return rules;
+}
+
+function mergeLearnedRules(
+  existingRules: readonly RecommendedRule[],
+  recommendedRules: readonly RecommendedRule[],
+): RecommendedRule[] {
+  const merged = new Map<string, RecommendedRule>();
+  for (const rule of existingRules) {
+    merged.set(rule.text, rule);
+  }
+  for (const rule of recommendedRules) {
+    const prev = merged.get(rule.text);
+    if (prev) {
+      merged.set(rule.text, {
+        ...rule,
+        count: Math.max(prev.count, rule.count),
+      });
+    } else {
+      merged.set(rule.text, rule);
+    }
+  }
+  return Array.from(merged.values());
+}
+
+async function inspectWorkspaceRadarMetrics(
+  workspaceRoot: string,
+  agentsMdContent: string | null,
+): Promise<{ criticalSecretsCount: number; pendingAgentsRuleCount: number }> {
+  const scan = await runWorkspaceRadarScan(workspaceRoot);
   const existingAgents = agentsMdContent ?? '';
-  const pendingAgentsRuleCount = recommended.filter(
+  const pendingAgentsRuleCount = scan.recommendedRules.filter(
     (rule) => !existingAgents.includes(rule.text),
   ).length;
 
-  return { criticalSecretsCount, pendingAgentsRuleCount };
+  return {
+    criticalSecretsCount: scan.criticalCount,
+    pendingAgentsRuleCount,
+  };
 }
 
 /**
@@ -616,11 +733,128 @@ export async function runCockpitAction(
     };
   }
 
-  // action === 'setupRelease'
-  const res = await executeSetupRelease(workspaceRoot);
+  if (action === 'setupRelease') {
+    const res = await executeSetupRelease(workspaceRoot);
+    return {
+      ok: true,
+      message: `Release & Changelog Guard configured (${res.profile.releaseType} v${res.profile.version}).`,
+      snapshot: await getCockpitSnapshot(workspaceRoot),
+    };
+  }
+
+  if (action === 'setupDebug') {
+    const stack = await detectWorkspaceStack(workspaceRoot);
+    const res = await writeLaunchConfig(workspaceRoot, stack, false);
+    return {
+      ok: res.written || res.alreadyExists,
+      message: res.written
+        ? `Created .vscode/launch.json for ${stack}.`
+        : '.vscode/launch.json already exists.',
+      snapshot: await getCockpitSnapshot(workspaceRoot),
+    };
+  }
+
+  if (action === 'syncAgents') {
+    const agentsPath = path.join(workspaceRoot, 'AGENTS.md');
+    const [existing, packageJsonContent, stacks, radarScan] = await Promise.all([
+      readFileIfExists(agentsPath),
+      readFileIfExists(path.join(workspaceRoot, 'package.json')),
+      detectWorkspaceStacks(workspaceRoot),
+      runWorkspaceRadarScan(workspaceRoot),
+    ]);
+    const context = buildPolyglotProjectContext(
+      stacks,
+      packageJsonContent,
+      path.basename(workspaceRoot),
+    );
+    const existingRules = extractExistingLearnedRules(existing);
+    const mergedRules = mergeLearnedRules(existingRules, radarScan.recommendedRules);
+    const section = buildManagedSection(mergedRules, 'en', context);
+    const nextContent = mergeAgentsMarkdown(existing, section, context);
+    if (!hasSyncChanges(existing, nextContent)) {
+      return {
+        ok: true,
+        message: 'AGENTS.md is already up to date.',
+        snapshot: await getCockpitSnapshot(workspaceRoot),
+      };
+    }
+    await writeFile(agentsPath, nextContent, 'utf8');
+    return {
+      ok: true,
+      message: existing === null ? 'Created AGENTS.md.' : 'Updated AGENTS.md.',
+      snapshot: await getCockpitSnapshot(workspaceRoot),
+    };
+  }
+
+  if (action === 'githubSecurity') {
+    if (!(await git.isRepository())) {
+      return {
+        ok: false,
+        message: 'Initialize Git first before configuring GitHub security.',
+        snapshot: await getCockpitSnapshot(workspaceRoot),
+      };
+    }
+    const stacks = await detectWorkspaceStacks(workspaceRoot);
+    const dependabotRes = await writeDependabotConfig(workspaceRoot, stacks.all, false);
+    const remoteUrl = await git.getRemoteOriginUrl();
+    const target = remoteUrl ? parseGithubOwnerRepo(remoteUrl) : null;
+    if (!target) {
+      return {
+        ok: false,
+        message: dependabotRes.written
+          ? 'Created .github/dependabot.yml, but no GitHub origin remote was found.'
+          : 'No GitHub origin remote found to configure repository security.',
+        snapshot: await getCockpitSnapshot(workspaceRoot),
+      };
+    }
+    const report = await configureGithubRepoSecurity(target, createGhCliTransport(workspaceRoot));
+    const activeRemoteCount = report.results.filter(
+      (r) => r.status === 'enabled' || r.status === 'already-enabled',
+    ).length;
+    const warnings = report.results
+      .filter((r) => r.status === 'failed' || r.status === 'skipped-plan-limit')
+      .map((r) => `${r.feature} (${r.status}): ${r.detail}`);
+    if (activeRemoteCount === 0) {
+      return {
+        ok: false,
+        message: dependabotRes.written
+          ? `Created .github/dependabot.yml locally, but remote GitHub security configuration failed for ${target.owner}/${target.repo} (0/${report.results.length} active).`
+          : `Failed to configure remote GitHub security for ${target.owner}/${target.repo} (0/${report.results.length} active).`,
+        warnings: warnings.length > 0 ? warnings : undefined,
+        snapshot: await getCockpitSnapshot(workspaceRoot),
+      };
+    }
+    return {
+      ok: true,
+      message: `GitHub security configured for ${target.owner}/${target.repo} (${activeRemoteCount}/${report.results.length} active${dependabotRes.written ? ', created .github/dependabot.yml' : ''}).`,
+      warnings: warnings.length > 0 ? warnings : undefined,
+      snapshot: await getCockpitSnapshot(workspaceRoot),
+    };
+  }
+
+  // action === 'scanRadar'
+  const scan = await runWorkspaceRadarScan(workspaceRoot);
+  const warnings = [
+    ...scan.sampleWarnings,
+    ...scan.failedFiles.slice(0, 3).map((f) => `${f.relPath}: scan failed (${f.message})`),
+  ];
+  if (scan.omittedCount > 0) {
+    warnings.push(
+      `${scan.omittedCount} eligible file(s) omitted beyond the ${MAX_COCKPIT_RADAR_FILES}-file limit.`,
+    );
+  }
+  const allFailed = scan.scannedCount === 0 && scan.failedFiles.length > 0;
+  const isPartial = scan.omittedCount > 0 || scan.failedFiles.length > 0;
+  const message = allFailed
+    ? `Radar scan failed: unable to read ${scan.failedFiles.length} eligible file(s).`
+    : isPartial
+      ? `Radar scan partial: ${scan.findingsCount} finding(s) (${scan.criticalCount} critical) across ${scan.scannedCount} file(s) (${scan.failedFiles.length} failed, ${scan.omittedCount} omitted).`
+      : `Radar scan complete: ${scan.findingsCount} finding(s) (${scan.criticalCount} critical) across ${scan.scannedCount} file(s).`;
+
   return {
-    ok: true,
-    message: `Release & Changelog Guard configured (${res.profile.releaseType} v${res.profile.version}).`,
+    ok: !allFailed,
+    message,
+    warnings: warnings.length > 0 ? warnings : undefined,
     snapshot: await getCockpitSnapshot(workspaceRoot),
   };
 }
