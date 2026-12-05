@@ -165,6 +165,7 @@ export function generateReleaseGuardFiles(
     'name: Release Please',
     '',
     'on:',
+    '  workflow_dispatch:',
     '  push:',
     '    branches:',
     `      - ${branch}`,

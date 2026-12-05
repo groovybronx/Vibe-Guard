@@ -1,12 +1,19 @@
 name: CI
 
 on:
+  workflow_call:
   push:
     branches:
       - main
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
 
 permissions:
   contents: read
@@ -17,7 +24,7 @@ concurrency:
 
 jobs:
   validate:
-    name: Typecheck, Lint, Test, Audit & Package
+    name: Audit, Typecheck, Lint, Test & Build
     runs-on: ubuntu-latest
 
     steps:
@@ -48,5 +55,14 @@ jobs:
       - name: Build bundle
         run: npm run build
 
-      - name: Verify VSIX packaging
-        run: npx vsce package --out /tmp/test.vsix
+      - name: Verify Antigravity plugin artifacts
+        run: |
+          for f in \
+            plugin/plugin.json \
+            plugin/hooks.json \
+            plugin/mcp_config.json \
+            plugin/dist/cockpit-app.html \
+            plugin/dist/hook-runner.cjs \
+            plugin/dist/mcp-server.cjs; do
+            test -s "$f" || { echo "Missing or empty plugin artifact: $f"; exit 1; }
+          done

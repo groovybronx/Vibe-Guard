@@ -37,8 +37,8 @@ Never jump straight into generating application code from a vague prompt. Establ
 ````markdown
 # PRD — <Project Name>
 
-**Type :** <Product type & surfaces (e.g. web app, API, CLI, IDE extension...)>  
-**Version :** 1.0  
+**Type :** <Product type & surfaces (e.g. web app, API, CLI, IDE extension...)>
+**Version :** 1.0
 **Cible :** <Target audience & user profiles>
 
 ---
@@ -47,7 +47,7 @@ Never jump straight into generating application code from a vague prompt. Establ
 
 <Concrete user context and pain points (1, 2, 3...) motivating the project.>
 
-**Proposition de valeur :**  
+**Proposition de valeur :**
 <Concise summary of what the product delivers and why it is different.>
 
 ---
@@ -75,9 +75,9 @@ Never jump straight into generating application code from a vague prompt. Establ
 
 ## 4. Exigences & Critères d'acceptation
 
-- **`REQ-01` (<Title>) :** <Functional or non-functional requirement.>  
+- **`REQ-01` (<Title>) :** <Functional or non-functional requirement.>
   _Critère d'acceptation :_ <Observable, verifiable condition.>
-- **`REQ-02` (<Title>) :** <Functional or non-functional requirement.>  
+- **`REQ-02` (<Title>) :** <Functional or non-functional requirement.>
   _Critère d'acceptation :_ <Observable, verifiable condition.>
 
 ---

@@ -116,7 +116,6 @@ src/
 
 ### Jalon 8 — CI/CD sans doublons, Hygiène & Rebranding OneVibe
 
-- [ ] Rationaliser les workflows GitHub Actions (`.github/workflows/ci.yml`, `release-please.yml`, `release.yml`) pour éviter les déclenchements en double (avant PR / sur PR / post-merge / sur tag) et intégrer `npm audit --audit-level=high` + vérification du packaging `.vsix` / plugin.
-- [ ] Trancher l'hygiène Git des artefacts générés (`dist/`, `plugin/dist/`) entre suivi versionné et génération exclusive en CI/release.
-- [ ] Effectuer la recette terrain complète du binôme Plugin (`plugin/`) + Extension (`.vsix`) dans Antigravity IDE, Antigravity 2.0 et `agy` CLI.
-- [ ] Préparer le rebranding public vers **OneVibe** (_"Start and develop your project with solid rails"_), en vérifiant la disponibilité sur Open VSX / VS Code Marketplace et en mettant à jour les manifests et la documentation publique avant publication.
+- [x] Rationaliser les workflows GitHub Actions (`.github/workflows/ci.yml`, `release-please.yml`, `release.yml`) pour éviter les déclenchements en double (reusable `workflow_call`, `npm audit --audit-level=high`, vérification `plugin/dist/*`, packaging plugin sans `.vsix`, `extra-files` pour `plugin/plugin.json` et `README.md`).
+- [x] Trancher l'hygiène Git des artefacts générés (`dist/`, `plugin/dist/` ignorés par `.gitignore` et générés en CI/release).
+- [ ] Effectuer la recette terrain complète du Plugin Antigravity (`plugin/`) dans Antigravity IDE, Antigravity 2.0 et `agy` CLI (suite à l'abandon du `.vsix`).

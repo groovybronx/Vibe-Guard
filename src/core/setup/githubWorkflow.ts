@@ -139,6 +139,29 @@ function buildNodeCiSteps(
 }
 
 /**
+ * Builds the shared CI workflow header with PR/push triggers and PR concurrency cancellation.
+ */
+function buildCiWorkflowHeader(): string[] {
+  return [
+    'name: CI',
+    '',
+    'on:',
+    '  push:',
+    '    branches:',
+    '      - main',
+    '  pull_request:',
+    '    branches:',
+    '      - main',
+    '',
+    'concurrency:',
+    '  group: ci-${{ github.workflow }}-${{ github.ref }}',
+    "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+    '',
+    'jobs:',
+  ];
+}
+
+/**
  * Generates a minimal, valid `.github/workflows/ci.yml` containing only
  * the scripts actually present in `package.json`.
  */
@@ -147,15 +170,7 @@ export function buildGithubCiWorkflow(
   packageManager: PackageManager,
 ): string {
   const lines: string[] = [
-    'name: CI',
-    '',
-    'on:',
-    '  push:',
-    '    branches:',
-    '      - main',
-    '  pull_request:',
-    '',
-    'jobs:',
+    ...buildCiWorkflowHeader(),
     '  validate:',
     '    runs-on: ubuntu-latest',
     '',
@@ -322,19 +337,7 @@ export function buildPolyglotGithubCiWorkflow(
     return null;
   }
 
-  return [
-    'name: CI',
-    '',
-    'on:',
-    '  push:',
-    '    branches:',
-    '      - main',
-    '  pull_request:',
-    '',
-    'jobs:',
-    jobs.join('\n\n'),
-    '',
-  ].join('\n');
+  return [...buildCiWorkflowHeader(), jobs.join('\n\n'), ''].join('\n');
 }
 
 /**

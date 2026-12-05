@@ -8,6 +8,7 @@
 
 Guide AI agents in **Antigravity** (IDE, 2.0, & `agy` CLI) and **VS Code** from an empty folder to production — with `PRD.md` framing, plan-first milestones, industry-standard security tooling, and an isolated Git safety net.
 
+![Version](https://img.shields.io/badge/version-0.14.0-8250df?style=flat-square) <!-- x-release-please-version -->
 ![Polyglot](https://img.shields.io/badge/stacks-polyglot-8250df?style=flat-square)
 ![Localization](https://img.shields.io/badge/i18n-EN_%7C_FR-8250df?style=flat-square)
 ![Architecture](https://img.shields.io/badge/surface-Plugin_%2B_VSIX-8250df?style=flat-square)
