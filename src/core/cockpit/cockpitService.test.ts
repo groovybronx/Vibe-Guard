@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -121,5 +121,130 @@ describe('cockpitService', () => {
     expect(radarRes.ok).toBe(true);
     expect(radarRes.message).toContain('Radar scan complete');
     expect(radarRes.warnings?.length).toBeGreaterThan(0);
+  });
+
+  it('syncAgents preserves existing learned rules and clears pending-rules card', async () => {
+    writeFileSync(
+      path.join(tempDir, 'package.json'),
+      JSON.stringify({ name: 'sync-app', version: '1.0.0' }),
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'leak1.ts'),
+      'export const k1 = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'leak2.ts'),
+      'export const k2 = process.env.NEXT_PUBLIC_OPENAI_API_KEY;\n',
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'AGENTS.md'),
+      [
+        '# AGENTS.md — sync-app',
+        '',
+        '<!-- VIBEGUARD:START -->',
+        '## VibeGuard — Learned Project Rules',
+        '',
+        '_Last updated: 2026-12-01_',
+        '',
+        '- Custom learned rule _(x3)_',
+        '<!-- VIBEGUARD:END -->',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const beforeSnap = await getCockpitSnapshot(tempDir);
+    const beforeRulesItem = beforeSnap.setupCards
+      .find((c) => c.id === 'agents-md')
+      ?.items.find((i) => i.id === 'agents-rules');
+    expect(beforeRulesItem?.status).toBe('missing');
+
+    const syncRes = await runCockpitAction(tempDir, 'syncAgents');
+    expect(syncRes.ok).toBe(true);
+
+    const updatedAgents = readFileSync(path.join(tempDir, 'AGENTS.md'), 'utf8');
+    expect(updatedAgents).toContain('- Custom learned rule _(x3)_');
+    expect(updatedAgents).toContain('NEXT_PUBLIC_*');
+
+    const afterRulesItem = syncRes.snapshot.setupCards
+      .find((c) => c.id === 'agents-md')
+      ?.items.find((i) => i.id === 'agents-rules');
+    expect(afterRulesItem?.status).toBe('ok');
+  });
+
+  it('githubSecurity returns ok: false when local dependabot is written but gh fails', async () => {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+    execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/example/app.git'], {
+      cwd: tempDir,
+    });
+    writeFileSync(
+      path.join(tempDir, 'package.json'),
+      JSON.stringify({ name: 'gh-fail-app', version: '1.0.0' }),
+      'utf8',
+    );
+
+    const binDir = mkdtempSync(path.join(os.tmpdir(), 'vg-fake-bin-'));
+    const fakeGh = path.join(binDir, 'gh');
+    writeFileSync(fakeGh, '#!/bin/sh\nexit 1\n', 'utf8');
+    chmodSync(fakeGh, 0o755);
+
+    const prevPath = process.env.PATH ?? '';
+    process.env.PATH = `${binDir}${path.delimiter}${prevPath}`;
+    try {
+      const res = await runCockpitAction(tempDir, 'githubSecurity');
+      expect(res.ok).toBe(false);
+      expect(res.message).toContain('dependabot.yml');
+      expect(res.message).toContain('failed');
+      expect(res.warnings?.length).toBeGreaterThan(0);
+    } finally {
+      process.env.PATH = prevPath;
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
+  it('scanRadar marks results as partial when exceeding 200 files and isolates unreadable files', async () => {
+    for (let i = 0; i < 205; i += 1) {
+      writeFileSync(
+        path.join(tempDir, `file_${String(i).padStart(3, '0')}.ts`),
+        i === 0
+          ? 'export const k = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n'
+          : `export const n${i} = ${i};\n`,
+        'utf8',
+      );
+    }
+
+    const partialRes = await runCockpitAction(tempDir, 'scanRadar');
+    expect(partialRes.ok).toBe(true);
+    expect(partialRes.message).toContain('Radar scan partial');
+    expect(partialRes.message).toContain('5 omitted');
+    expect(partialRes.warnings?.some((w) => w.includes('omitted'))).toBe(true);
+
+    // Also test unreadable file isolation on a small set
+    const isolatedDir = mkdtempSync(path.join(os.tmpdir(), 'vg-radar-perm-'));
+    const unreadablePath = path.join(isolatedDir, 'unreadable.ts');
+    try {
+      writeFileSync(
+        path.join(isolatedDir, 'good.ts'),
+        'export const k = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+        'utf8',
+      );
+      writeFileSync(unreadablePath, 'export const secret = 1;\n', 'utf8');
+      chmodSync(unreadablePath, 0o000);
+
+      const isolatedRes = await runCockpitAction(isolatedDir, 'scanRadar');
+      expect(isolatedRes.ok).toBe(true);
+      expect(isolatedRes.message).toContain('Radar scan partial');
+      expect(isolatedRes.message).toContain('1 failed');
+      expect(isolatedRes.message).toContain('1 finding(s)');
+      expect(isolatedRes.warnings?.some((w) => w.includes('unreadable.ts: scan failed'))).toBe(
+        true,
+      );
+    } finally {
+      chmodSync(unreadablePath, 0o644);
+      rmSync(isolatedDir, { recursive: true, force: true });
+    }
   });
 });
