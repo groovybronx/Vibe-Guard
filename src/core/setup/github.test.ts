@@ -69,6 +69,8 @@ describe('githubWorkflow', () => {
     expect(pnpmYaml).toContain('run: pnpm install --frozen-lockfile');
     expect(pnpmYaml).toContain('run: pnpm run typecheck');
     expect(pnpmYaml).toContain('run: pnpm run test');
+    expect(pnpmYaml).toContain('concurrency:');
+    expect(pnpmYaml).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     expect(pnpmYaml).not.toContain('lint');
   });
 

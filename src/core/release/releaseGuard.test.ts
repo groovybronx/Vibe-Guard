@@ -75,6 +75,7 @@ describe('releaseGuard', () => {
     const generated = generateReleaseGuardFiles({ releaseType: 'node', version: '0.9.0' }, 'main');
 
     expect(generated.workflowYaml).toContain('googleapis/release-please-action@v4');
+    expect(generated.workflowYaml).toContain('workflow_dispatch:');
     expect(generated.workflowYaml).toContain('contents: write');
     expect(generated.workflowYaml).toContain('pull-requests: write');
     expect(generated.workflowYaml).toContain('- main');
