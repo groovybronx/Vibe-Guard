@@ -1,0 +1,29 @@
+# Managed by VibeGuard — polyglot Git hooks (https://lefthook.dev)
+pre-commit:
+  parallel: true
+  commands:
+    gitleaks:
+      run: >-
+        sh -c 'if command -v gitleaks >/dev/null 2>&1; then
+        gitleaks protect --staged --redact;
+        else echo "[VibeGuard] gitleaks not installed — skipping staged secret scan (https://github.com/gitleaks/gitleaks)"; fi'
+    node-eslint:
+      glob: "*.{js,jsx,ts,tsx}"
+      stage_fixed: true
+      run: "sh -c 'if command -v npx >/dev/null 2>&1; then if [ -x ./node_modules/.bin/eslint ]; then ./node_modules/.bin/eslint --fix {staged_files}; fi; else echo \"[VibeGuard] npx not found — skipping node-eslint. Install: npm install -D eslint\"; fi'"
+    node-prettier:
+      glob: "*.{js,jsx,ts,tsx,json,css,md}"
+      stage_fixed: true
+      run: "sh -c 'if command -v npx >/dev/null 2>&1; then if [ -x ./node_modules/.bin/prettier ]; then ./node_modules/.bin/prettier --write {staged_files}; fi; else echo \"[VibeGuard] npx not found — skipping node-prettier. Install: npm install -D prettier\"; fi'"
+
+commit-msg:
+  commands:
+    conventional-commits:
+      run: >-
+        sh -c 'MSG_FILE="$1";
+        FIRST_LINE=$(head -n1 "$MSG_FILE");
+        if echo "$FIRST_LINE" | grep -qE "^(Merge |Revert |(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-zA-Z0-9._/-]+\))?!?: .+)"; then
+          exit 0;
+        fi;
+        echo "[VibeGuard] Commit message must follow Conventional Commits (e.g. feat: add login, fix(api): handle timeout).";
+        exit 1' -- {1}
