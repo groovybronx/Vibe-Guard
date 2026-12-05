@@ -124,7 +124,7 @@ npm run package
 
 ### IDE Extension (`.vsix`, Local Build Only)
 
-1. Build the `.vsix` locally with `npm run package`.
+1. Complete the [Build from Source](#build-from-source-plugin--ide-extension) steps above (`npm ci` and `npm run build`), then package the extension with `npm run package`.
 2. Open **Antigravity** or **VS Code**, open the Command Palette (`Cmd+Shift+P` / `Ctrl+Shift+P`), and run **`Extensions: Install from VSIX...`** to select the generated `.vsix` file.
 
 ---
