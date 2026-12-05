@@ -46,6 +46,10 @@ const ACTION_ENUM = z.enum([
   'setupLefthook',
   'setupCi',
   'setupRelease',
+  'setupDebug',
+  'syncAgents',
+  'githubSecurity',
+  'scanRadar',
 ]);
 
 /**

@@ -206,4 +206,38 @@ describe('hookHandlers', () => {
     );
     expect(featureBranchEdit.decision).toBe('allow');
   });
+
+  it('surfaces Radar findings on dirty files once in handleStop and respects continuationActive', async () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), 'vg-stop-radar-'));
+    try {
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tempDir });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tempDir });
+      writeFileSync(path.join(tempDir, 'README.md'), '# Test\n', 'utf8');
+      execFileSync('git', ['add', '-A'], { cwd: tempDir });
+      execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+      writeFileSync(
+        path.join(tempDir, 'leak.ts'),
+        'export const key = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+        'utf8',
+      );
+
+      const { handleStop } = await import('./hookHandlers');
+      const firstStop = await handleStop(
+        { cwd: tempDir, continuationActive: false },
+        { dataDir: path.join(tempDir, '.vg-data') },
+      );
+      expect(firstStop.decision).toBe('continue');
+      expect(firstStop.reason).toContain('VibeGuard Radar Stop Check');
+
+      const secondStop = await handleStop(
+        { cwd: tempDir, continuationActive: true },
+        { dataDir: path.join(tempDir, '.vg-data') },
+      );
+      expect(secondStop.decision).toBe('allow');
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 });

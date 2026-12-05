@@ -91,4 +91,35 @@ describe('cockpitService', () => {
     );
     expect(workflow).toContain('- trunk');
   });
+
+  it('supports setupDebug, syncAgents, githubSecurity (no remote), and scanRadar actions', async () => {
+    writeFileSync(
+      path.join(tempDir, 'package.json'),
+      JSON.stringify({ name: 'parity-app', version: '1.0.0' }),
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'leak.ts'),
+      'export const key = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+      'utf8',
+    );
+
+    const debugRes = await runCockpitAction(tempDir, 'setupDebug');
+    expect(debugRes.ok).toBe(true);
+    expect(readFileSync(path.join(tempDir, '.vscode', 'launch.json'), 'utf8')).toContain(
+      'configurations',
+    );
+
+    const syncRes = await runCockpitAction(tempDir, 'syncAgents');
+    expect(syncRes.ok).toBe(true);
+    expect(syncRes.message).toContain('AGENTS.md');
+
+    const secNoGitRes = await runCockpitAction(tempDir, 'githubSecurity');
+    expect(secNoGitRes.ok).toBe(false);
+
+    const radarRes = await runCockpitAction(tempDir, 'scanRadar');
+    expect(radarRes.ok).toBe(true);
+    expect(radarRes.message).toContain('Radar scan complete');
+    expect(radarRes.warnings?.length).toBeGreaterThan(0);
+  });
 });

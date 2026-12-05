@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import { inspectWorkspaceDocHealth } from '../docs/docHealth';
 import { atomicWriteFile, readFileIfExists, withFileLock } from '../fs/fsHelpers';
 import { GitClient } from '../git/gitClient';
+import { analyzeDocument } from '../radar/analyzer';
 import { SnapshotManager } from '../git/snapshotManager';
 import { recordActiveWorkspace, resolvePluginDataDir } from './workspaceStore';
 
@@ -452,6 +453,41 @@ export async function handleStop(
   }
 
   const dirtyFiles = await git.getDirtyFiles();
+  const radarSamples: string[] = [];
+  let radarTotal = 0;
+  for (const relPath of dirtyFiles.slice(0, 20)) {
+    const normalizedRel = relPath.replace(/\\/g, '/');
+    if (
+      /\.(test|spec)\.[cm]?[jt]sx?$/i.test(normalizedRel) ||
+      /(^|\/)fixtures\//i.test(normalizedRel)
+    ) {
+      continue;
+    }
+    try {
+      const content = await readFileIfExists(path.join(workspaceRoot, relPath));
+      if (content === null || Buffer.byteLength(content, 'utf8') > 512 * 1024) {
+        continue;
+      }
+      const findings = await analyzeDocument(relPath, content);
+      for (const finding of findings) {
+        radarTotal += 1;
+        if (radarSamples.length < 3) {
+          radarSamples.push(
+            `${relPath}:${finding.range.start.line + 1} [${finding.severity}] ${finding.ruleId}`,
+          );
+        }
+      }
+    } catch {
+      // Ignore unreadable or deleted dirty paths in Stop hook
+    }
+  }
+  if (radarTotal > 0) {
+    return {
+      decision: 'continue',
+      reason: `VibeGuard Radar Stop Check: Found ${radarTotal} issue(s) in modified files (${radarSamples.join('; ')}). Review or fix before concluding.`,
+    };
+  }
+
   const hasCodeChanges = dirtyFiles.some((file) => !isDocumentationOrConfigPath(file));
   if (!hasCodeChanges) {
     return { decision: 'allow' };

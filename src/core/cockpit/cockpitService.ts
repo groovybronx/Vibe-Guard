@@ -1,6 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
+  buildManagedSection,
+  buildPolyglotProjectContext,
+  hasSyncChanges,
+  mergeAgentsMarkdown,
+} from '../agents/agentsSync';
+import {
   createInitialTrackerState,
   deriveRecommendedRules,
   recordOccurrence,
@@ -10,7 +16,13 @@ import { fileExists, readFileIfExists } from '../fs/fsHelpers';
 import { analyzeBlastRadius } from '../git/blastRadius';
 import { GitClient, type InitRepositoryResult } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
-import { hasDependabotConfig } from '../github/githubSecurity';
+import {
+  configureGithubRepoSecurity,
+  createGhCliTransport,
+  hasDependabotConfig,
+  parseGithubOwnerRepo,
+  writeDependabotConfig,
+} from '../github/githubSecurity';
 import { isPathWithinDirectory } from '../plugin/workspaceStore';
 import { analyzeDocument, collectWorkspaceRadarFiles } from '../radar/analyzer';
 import {
@@ -20,6 +32,7 @@ import {
   type ReleaseProjectProfile,
   type ReleaseSetupStatus,
 } from '../release/releaseGuard';
+import { detectWorkspaceStack, writeLaunchConfig } from '../setup/debugConfig';
 import { protectEnvInGitignore, type ProtectEnvResult } from '../setup/envGuard';
 import { hasDetectableCi, hasGithubWorkflow, writeGithubCiWorkflow } from '../setup/githubWorkflow';
 import {
@@ -74,7 +87,11 @@ export type CockpitActionName =
   | 'applyQuality'
   | 'setupLefthook'
   | 'setupCi'
-  | 'setupRelease';
+  | 'setupRelease'
+  | 'setupDebug'
+  | 'syncAgents'
+  | 'githubSecurity'
+  | 'scanRadar';
 
 export interface CockpitActionResult {
   ok: boolean;
@@ -616,11 +633,122 @@ export async function runCockpitAction(
     };
   }
 
-  // action === 'setupRelease'
-  const res = await executeSetupRelease(workspaceRoot);
+  if (action === 'setupRelease') {
+    const res = await executeSetupRelease(workspaceRoot);
+    return {
+      ok: true,
+      message: `Release & Changelog Guard configured (${res.profile.releaseType} v${res.profile.version}).`,
+      snapshot: await getCockpitSnapshot(workspaceRoot),
+    };
+  }
+
+  if (action === 'setupDebug') {
+    const stack = await detectWorkspaceStack(workspaceRoot);
+    const res = await writeLaunchConfig(workspaceRoot, stack, false);
+    return {
+      ok: res.written || res.alreadyExists,
+      message: res.written
+        ? `Created .vscode/launch.json for ${stack}.`
+        : '.vscode/launch.json already exists.',
+      snapshot: await getCockpitSnapshot(workspaceRoot),
+    };
+  }
+
+  if (action === 'syncAgents') {
+    const agentsPath = path.join(workspaceRoot, 'AGENTS.md');
+    const existing = await readFileIfExists(agentsPath);
+    const packageJsonContent = await readFileIfExists(path.join(workspaceRoot, 'package.json'));
+    const stacks = await detectWorkspaceStacks(workspaceRoot);
+    const context = buildPolyglotProjectContext(
+      stacks,
+      packageJsonContent,
+      path.basename(workspaceRoot),
+    );
+    const section = buildManagedSection([], 'en', context);
+    const nextContent = mergeAgentsMarkdown(existing, section, context);
+    if (!hasSyncChanges(existing, nextContent)) {
+      return {
+        ok: true,
+        message: 'AGENTS.md is already up to date.',
+        snapshot: await getCockpitSnapshot(workspaceRoot),
+      };
+    }
+    await writeFile(agentsPath, nextContent, 'utf8');
+    return {
+      ok: true,
+      message: existing === null ? 'Created AGENTS.md.' : 'Updated AGENTS.md.',
+      snapshot: await getCockpitSnapshot(workspaceRoot),
+    };
+  }
+
+  if (action === 'githubSecurity') {
+    if (!(await git.isRepository())) {
+      return {
+        ok: false,
+        message: 'Initialize Git first before configuring GitHub security.',
+        snapshot: await getCockpitSnapshot(workspaceRoot),
+      };
+    }
+    const stacks = await detectWorkspaceStacks(workspaceRoot);
+    const dependabotRes = await writeDependabotConfig(workspaceRoot, stacks.all, false);
+    const remoteUrl = await git.getRemoteOriginUrl();
+    const target = remoteUrl ? parseGithubOwnerRepo(remoteUrl) : null;
+    if (!target) {
+      return {
+        ok: false,
+        message: dependabotRes.written
+          ? 'Created .github/dependabot.yml, but no GitHub origin remote was found.'
+          : 'No GitHub origin remote found to configure repository security.',
+        snapshot: await getCockpitSnapshot(workspaceRoot),
+      };
+    }
+    const report = await configureGithubRepoSecurity(target, createGhCliTransport(workspaceRoot));
+    const enabledCount = report.results.filter((r) => r.status === 'enabled').length;
+    const warnings = report.results
+      .filter((r) => r.status === 'failed' || r.status === 'skipped-plan-limit')
+      .map((r) => `${r.feature} (${r.status}): ${r.detail}`);
+    return {
+      ok: enabledCount > 0 || dependabotRes.written,
+      message: `GitHub security configured for ${target.owner}/${target.repo} (${enabledCount}/${report.results.length} enabled).`,
+      warnings: warnings.length > 0 ? warnings : undefined,
+      snapshot: await getCockpitSnapshot(workspaceRoot),
+    };
+  }
+
+  // action === 'scanRadar'
+  const radarFiles = (await collectWorkspaceRadarFiles(workspaceRoot)).slice(
+    0,
+    MAX_COCKPIT_RADAR_FILES,
+  );
+  let scannedCount = 0;
+  let findingsCount = 0;
+  let criticalCount = 0;
+  const sampleWarnings: string[] = [];
+
+  for (const relPath of radarFiles) {
+    const content = await readFileIfExists(path.join(workspaceRoot, relPath));
+    if (content === null || Buffer.byteLength(content, 'utf8') > MAX_COCKPIT_RADAR_FILE_BYTES) {
+      continue;
+    }
+    scannedCount += 1;
+    const findings = await analyzeDocument(relPath, content);
+    for (const finding of findings) {
+      findingsCount += 1;
+      if (finding.severity === 'critical') {
+        criticalCount += 1;
+      }
+      if (sampleWarnings.length < 5) {
+        sampleWarnings.push(
+          `${relPath}:${finding.range.start.line + 1} [${finding.severity}] ${finding.ruleId}`,
+        );
+      }
+    }
+  }
+
   return {
     ok: true,
-    message: `Release & Changelog Guard configured (${res.profile.releaseType} v${res.profile.version}).`,
+    message: `Radar scan complete: ${findingsCount} finding(s) (${criticalCount} critical) across ${scannedCount} file(s).`,
+    warnings: sampleWarnings.length > 0 ? sampleWarnings : undefined,
     snapshot: await getCockpitSnapshot(workspaceRoot),
   };
 }
