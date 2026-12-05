@@ -150,8 +150,6 @@ function buildCiWorkflowHeader(): string[] {
     '    branches:',
     '      - main',
     '  pull_request:',
-    '    branches:',
-    '      - main',
     '',
     'concurrency:',
     '  group: ci-${{ github.workflow }}-${{ github.ref }}',
