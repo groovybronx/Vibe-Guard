@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
-import { access, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
+import { fileExists } from '../fs/fsHelpers';
 import type { LefthookStackCommand, StackProfile } from '../stacks/stackRegistry';
 
 const execFileAsync = promisify(execFile);
@@ -28,15 +29,6 @@ export interface InstallLefthookResult {
   errorMessage?: string;
 }
 
-async function fileExists(filePath: string): Promise<boolean> {
-  try {
-    await access(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function defaultExecCheck(command: string, args: readonly string[]): Promise<boolean> {
   try {
     await execFileAsync(command, [...args], { timeout: 3_000 });
@@ -47,7 +39,28 @@ async function defaultExecCheck(command: string, args: readonly string[]): Promi
 }
 
 /**
- * Returns OS-appropriate installation commands for `lefthook` and `gitleaks`.
+ * Escapes a string for safe inclusion inside a YAML double-quoted scalar.
+ * Escapes backslashes BEFORE quotes so sequences like `\'` remain valid YAML.
+ */
+export function escapeYamlDoubleQuoted(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\t/g, '\\t');
+}
+
+function sanitizeInlineMessage(value: string): string {
+  return value.replace(/[\r\n\t]+/g, ' ').replace(/['"`$\\]/g, '');
+}
+
+function escapePosixSingleQuoted(value: string): string {
+  return value.replace(/'/g, "'\\''");
+}
+
+/**
+ * Returns OS-appropriate installation commands for `lefthook`, `gitleaks`, and `gh`.
  */
 export function getInstallHintsForPlatform(platform: NodeJS.Platform = process.platform): {
   lefthook: string;
@@ -97,20 +110,32 @@ export async function detectExternalTools(options?: {
   };
 }
 
-function wrapCommandWithBinaryGuard(cmd: LefthookStackCommand): string {
-  const isPathBinary = cmd.requiredBinary.startsWith('./') || cmd.requiredBinary.startsWith('/');
-  const checkExpr = isPathBinary
-    ? `[ -x ${cmd.requiredBinary} ]`
-    : `command -v ${cmd.requiredBinary} >/dev/null 2>&1`;
+function sanitizeBinaryToken(value: string): string {
+  return value.replace(/[^A-Za-z0-9._/-]/g, '');
+}
 
-  // If the binary is missing, log a friendly reminder instead of breaking `git commit`.
-  return `sh -c 'if ${checkExpr}; then ${cmd.runCommand.replace(/'/g, "'\\''")}; else echo "[VibeGuard] ${cmd.requiredBinary} not found — skipping ${cmd.id}. Install: ${cmd.installHint}"; fi'`;
+function sanitizeCommandId(value: string): string {
+  return value.replace(/[^A-Za-z0-9._-]/g, '');
+}
+
+function wrapCommandWithBinaryGuard(cmd: LefthookStackCommand): string {
+  const safeBinary = sanitizeBinaryToken(cmd.requiredBinary);
+  const safeId = sanitizeCommandId(cmd.id);
+  const safeHint = sanitizeInlineMessage(cmd.installHint);
+  const isPathBinary = safeBinary.startsWith('./') || safeBinary.startsWith('/');
+  // Check both POSIX executable bit and `.cmd` shim for Windows Git Bash compatibility.
+  const checkExpr = isPathBinary
+    ? `[ -x "${safeBinary}" ] || [ -x "${safeBinary}.cmd" ]`
+    : `command -v ${safeBinary} >/dev/null 2>&1`;
+
+  const body = `if ${checkExpr}; then ${cmd.runCommand}; else echo "[VibeGuard] ${safeBinary} not found — skipping ${safeId}. Install: ${safeHint}"; fi`;
+  return `sh -c '${escapePosixSingleQuoted(body)}'`;
 }
 
 /**
  * Generates a polyglot `lefthook.yml` combining:
  * - Gitleaks staged secret protection (with graceful degradation if not installed)
- * - Stack-native linters & formatters on staged files
+ * - Stack-native linters & formatters on staged files (POSIX & Windows Git Bash compatible)
  * - Zero-dependency Conventional Commits validation on `commit-msg`
  */
 export function buildLefthookConfig(stacks: readonly StackProfile[]): string {
@@ -138,12 +163,13 @@ export function buildLefthookConfig(stacks: readonly StackProfile[]): string {
   ];
 
   for (const cmd of stackCommands) {
-    lines.push(`    ${cmd.id}:`);
-    lines.push(`      glob: "${cmd.glob}"`);
+    const safeId = sanitizeCommandId(cmd.id) || 'custom-hook';
+    lines.push(`    ${safeId}:`);
+    lines.push(`      glob: "${escapeYamlDoubleQuoted(cmd.glob)}"`);
     if (cmd.stageFixed) {
       lines.push('      stage_fixed: true');
     }
-    lines.push(`      run: "${wrapCommandWithBinaryGuard(cmd).replace(/"/g, '\\"')}"`);
+    lines.push(`      run: "${escapeYamlDoubleQuoted(wrapCommandWithBinaryGuard(cmd))}"`);
   }
 
   lines.push(
@@ -205,7 +231,7 @@ export async function installLefthookHooks(workspaceRoot: string): Promise<Insta
       timeout: 15_000,
     });
     return { installed: true };
-  } catch (error: unknown) {
+  } catch (error) {
     return {
       installed: false,
       errorMessage: error instanceof Error ? error.message : String(error),

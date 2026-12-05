@@ -1,5 +1,6 @@
-import { access, readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import * as path from 'node:path';
+import { fileExists, isEnoentError, readFileIfExists } from '../fs/fsHelpers';
 import { hasLefthookConfig } from '../setup/hooksGuard';
 import { hasWorkspaceQualityBaseline } from '../setup/workspaceQuality';
 import { type DetectedWorkspaceStacks, detectWorkspaceStacks } from '../stacks/stackRegistry';
@@ -43,14 +44,48 @@ export interface WorkspaceDocHealth {
   docs: Record<TrackedDocFileName, DocFileHealth>;
   prdProgress: PrdProgress;
   activePlanPath?: string | null;
+  structureWarningsCount?: number;
 }
 
 const HEADING_REGEX = /^#{2,3}\s+(.+)$/;
 const CHECKBOX_REGEX = /^\s*[-*]\s+\[([ xX])\]\s+(.+)$/;
+const FENCE_OPEN_REGEX = /^\s*(`{3,}|~{3,})/;
+const DATED_PLAN_DIR_REGEX = /^(\d{8})(?:-|$)/;
+
+function stripFencedCodeBlocks(markdown: string): string[] {
+  const result: string[] = [];
+  let activeFenceChar: '`' | '~' | null = null;
+  let activeFenceLength = 0;
+
+  for (const rawLine of markdown.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (activeFenceChar !== null) {
+      const closingRegex = new RegExp(`^${activeFenceChar}{${activeFenceLength},}\\s*$`);
+      if (closingRegex.test(trimmed)) {
+        activeFenceChar = null;
+        activeFenceLength = 0;
+      }
+      continue;
+    }
+
+    const fenceMatch = FENCE_OPEN_REGEX.exec(rawLine);
+    if (fenceMatch?.[1]) {
+      const marker = fenceMatch[1];
+      activeFenceChar = marker[0] === '~' ? '~' : '`';
+      activeFenceLength = marker.length;
+      continue;
+    }
+
+    result.push(rawLine);
+  }
+
+  return result;
+}
 
 /**
  * Parses `PRD.md` headings and Markdown checkboxes (`- [ ]` / `- [x]`)
- * into structured milestone progress and the next pending task.
+ * into structured milestone progress and the next pending task,
+ * ignoring headings and checkboxes inside fenced code blocks.
  */
 export function parsePrdProgress(markdown: string): PrdProgress {
   if (!markdown || markdown.trim().length === 0) {
@@ -63,7 +98,7 @@ export function parsePrdProgress(markdown: string): PrdProgress {
   let done = 0;
   let nextTask: string | null = null;
 
-  for (const rawLine of markdown.split(/\r?\n/)) {
+  for (const rawLine of stripFencedCodeBlocks(markdown)) {
     const headingMatch = HEADING_REGEX.exec(rawLine.trim());
     if (headingMatch?.[1]) {
       current = {
@@ -137,7 +172,7 @@ export function evaluateDocContentStatus(content: string | null): DocStatus {
   return 'ready';
 }
 
-const SECTION_HEADING_REGEX = /^##\s+\S/m;
+const SECTION_HEADING_REGEX = /^##\s+\S/;
 const STRUCTURED_DOC_FILES = new Set<TrackedDocFileName>([
   'PRD.md',
   'ARCHITECTURE.md',
@@ -156,10 +191,34 @@ export function validateDocStructure(
     return [];
   }
   const warnings: string[] = [];
-  if (STRUCTURED_DOC_FILES.has(fileName) && !SECTION_HEADING_REGEX.test(content)) {
-    warnings.push('missing-section-headings');
+  if (STRUCTURED_DOC_FILES.has(fileName)) {
+    const hasSectionHeading = stripFencedCodeBlocks(content).some((line) =>
+      SECTION_HEADING_REGEX.test(line),
+    );
+    if (!hasSectionHeading) {
+      warnings.push('missing-section-headings');
+    }
   }
   return warnings;
+}
+
+function comparePlanDirNames(a: string, b: string): number {
+  const dateA = DATED_PLAN_DIR_REGEX.exec(a)?.[1] ?? null;
+  const dateB = DATED_PLAN_DIR_REGEX.exec(b)?.[1] ?? null;
+
+  if (dateA !== null && dateB !== null) {
+    if (dateA !== dateB) {
+      return dateB.localeCompare(dateA);
+    }
+    return b.localeCompare(a);
+  }
+  if (dateA !== null) {
+    return -1;
+  }
+  if (dateB !== null) {
+    return 1;
+  }
+  return b.localeCompare(a);
 }
 
 async function findActivePlan(
@@ -169,20 +228,23 @@ async function findActivePlan(
   let entries;
   try {
     entries = await readdir(planRoot, { withFileTypes: true });
-  } catch {
-    return null;
+  } catch (error) {
+    if (isEnoentError(error as Error)) {
+      return null;
+    }
+    throw error;
   }
 
   const dirs = entries
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
-    .sort((a, b) => b.localeCompare(a));
+    .sort(comparePlanDirNames);
 
   let latestPlan: { relativePath: string; progress: PrdProgress } | null = null;
 
   for (const dirName of dirs) {
     const planFilePath = path.join(planRoot, dirName, 'plan.md');
-    const content = await readOptionalFile(planFilePath);
+    const content = await readFileIfExists(planFilePath);
     if (content === null) {
       continue;
     }
@@ -197,23 +259,6 @@ async function findActivePlan(
   }
 
   return latestPlan;
-}
-
-async function readOptionalFile(filePath: string): Promise<string | null> {
-  try {
-    return await readFile(filePath, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
-async function pathExists(targetPath: string): Promise<boolean> {
-  try {
-    await access(targetPath);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -233,8 +278,8 @@ export async function inspectWorkspaceDocHealth(
 
   const [docContents, isGitRepo, hasEditorConfig, hasLefthook, stacks, activePlan] =
     await Promise.all([
-      Promise.all(docNames.map((name) => readOptionalFile(path.join(workspaceRoot, name)))),
-      pathExists(path.join(workspaceRoot, '.git')),
+      Promise.all(docNames.map((name) => readFileIfExists(path.join(workspaceRoot, name)))),
+      fileExists(path.join(workspaceRoot, '.git')),
       hasWorkspaceQualityBaseline(workspaceRoot),
       hasLefthookConfig(workspaceRoot),
       detectWorkspaceStacks(workspaceRoot),
@@ -242,14 +287,17 @@ export async function inspectWorkspaceDocHealth(
     ]);
 
   const docs = {} as Record<TrackedDocFileName, DocFileHealth>;
+  let structureWarningsCount = 0;
   for (let i = 0; i < docNames.length; i += 1) {
     const fileName = docNames[i]!;
     const content = docContents[i] ?? null;
+    const structureWarnings = validateDocStructure(fileName, content);
+    structureWarningsCount += structureWarnings.length;
     docs[fileName] = {
       fileName,
       status: evaluateDocContentStatus(content),
       lineCount: content === null ? 0 : content.split(/\r?\n/).length,
-      structureWarnings: validateDocStructure(fileName, content),
+      structureWarnings,
     };
   }
 
@@ -279,5 +327,6 @@ export async function inspectWorkspaceDocHealth(
     docs,
     prdProgress,
     activePlanPath,
+    structureWarningsCount,
   };
 }

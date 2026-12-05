@@ -1,5 +1,6 @@
-import { access, readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { fileExists, readFileIfExists } from '../fs/fsHelpers';
+import { evaluateEnvIgnoreCoverage } from './envGuard';
 
 export type SetupGuardLocale = 'en' | 'fr';
 
@@ -81,41 +82,13 @@ export interface SetupGuardFilesInspection {
   hasLaunchConfig: boolean;
 }
 
-const ENV_IGNORE_PATTERNS = new Set([
-  '.env',
-  '.env*',
-  '.env.*',
-  '**/.env',
-  '**/.env*',
-  '*.env',
-  '/.env',
-  '/.env*',
-]);
-
 /**
- * Checks whether `.gitignore` content excludes `.env` files.
+ * Checks whether `.gitignore` content effectively excludes `.env` files,
+ * accounting for later `!` negation rules (e.g., `.env*` followed by `!.env`).
  */
 export function isEnvIgnoredInGitignore(gitignoreContent: string): boolean {
-  const lines = gitignoreContent.split(/\r?\n/);
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (line.length === 0 || line.startsWith('#') || line.startsWith('!')) {
-      continue;
-    }
-    if (ENV_IGNORE_PATTERNS.has(line)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-async function fileExists(targetPath: string): Promise<boolean> {
-  try {
-    await access(targetPath);
-    return true;
-  } catch {
-    return false;
-  }
+  const coverage = evaluateEnvIgnoreCoverage(gitignoreContent);
+  return coverage.coversBaseEnv;
 }
 
 /**
@@ -132,7 +105,7 @@ export async function inspectSetupGuardFiles(
     hasLaunchConfig,
   ] = await Promise.all([
     fileExists(path.join(workspaceRoot, '.editorconfig')),
-    readFile(path.join(workspaceRoot, '.gitignore'), 'utf8').catch(() => null),
+    readFileIfExists(path.join(workspaceRoot, '.gitignore')),
     fileExists(path.join(workspaceRoot, '.vscode', 'settings.json')),
     fileExists(path.join(workspaceRoot, '.vscode', 'extensions.json')),
     fileExists(path.join(workspaceRoot, '.vscode', 'launch.json')),

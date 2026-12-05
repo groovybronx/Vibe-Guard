@@ -1,0 +1,105 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { fileExists, readFileIfExists, stripJsonc, withFileLock } from './fsHelpers';
+
+describe('fsHelpers', () => {
+  it('checks file existence and reads files while returning null only on ENOENT', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-fs-helpers-'));
+    try {
+      const existingPath = path.join(tmpDir, 'sample.txt');
+      const missingPath = path.join(tmpDir, 'missing.txt');
+
+      await writeFile(existingPath, 'hello vibeguard\n', 'utf8');
+
+      expect(await fileExists(existingPath)).toBe(true);
+      expect(await fileExists(missingPath)).toBe(false);
+      expect(await readFileIfExists(existingPath)).toBe('hello vibeguard\n');
+      expect(await readFileIfExists(missingPath)).toBeNull();
+
+      // Reading a directory triggers EISDIR and must NOT be masked as null
+      await expect(readFileIfExists(tmpDir)).rejects.toMatchObject({ code: 'EISDIR' });
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('strips JSONC comments and trailing commas while preserving strings and URLs', () => {
+    const jsonc = [
+      '{',
+      '  // single-line comment',
+      '  "url": "https://example.com//not-a-comment/*still-string*/",',
+      '  /* multi-line',
+      '     block comment */',
+      '  "items": [1, 2, 3,],',
+      '  "enabled": true,',
+      '}',
+    ].join('\n');
+
+    const stripped = stripJsonc(jsonc);
+    const parsed = JSON.parse(stripped) as {
+      url: string;
+      items: number[];
+      enabled: boolean;
+    };
+
+    expect(parsed.url).toBe('https://example.com//not-a-comment/*still-string*/');
+    expect(parsed.items).toEqual([1, 2, 3]);
+    expect(parsed.enabled).toBe(true);
+  });
+
+  it('serializes overlapping withFileLock calls across staleMs and times out cleanly', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-fs-lock-'));
+    try {
+      const targetPath = path.join(tmpDir, 'state.json');
+      const events: string[] = [];
+
+      const first = withFileLock(
+        targetPath,
+        async () => {
+          events.push('first:start');
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          events.push('first:end');
+          return 'one';
+        },
+        { staleMs: 25, retryDelayMs: 10, maxRetries: 20 },
+      );
+
+      await new Promise((resolve) => setTimeout(resolve, 5));
+
+      const second = withFileLock(
+        targetPath,
+        async () => {
+          events.push('second:start');
+          events.push('second:end');
+          return 'two';
+        },
+        { staleMs: 25, retryDelayMs: 10, maxRetries: 20 },
+      );
+
+      await expect(Promise.all([first, second])).resolves.toEqual(['one', 'two']);
+      expect(events).toEqual(['first:start', 'first:end', 'second:start', 'second:end']);
+
+      // Timeout case: holder never finishes within contender's retry budget
+      const holder = withFileLock(
+        targetPath,
+        async () => {
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        },
+        { staleMs: 500, retryDelayMs: 5, maxRetries: 2 },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await expect(
+        withFileLock(targetPath, async () => 'never', {
+          staleMs: 500,
+          retryDelayMs: 5,
+          maxRetries: 2,
+        }),
+      ).rejects.toThrow(/Timed out waiting for file lock/);
+      await holder;
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

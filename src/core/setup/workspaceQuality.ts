@@ -1,5 +1,6 @@
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { fileExists, readFileIfExists, stripJsonc } from '../fs/fsHelpers';
 import type { StackProfile } from '../stacks/stackRegistry';
 import { type GitignoreFetchOptions, writePolyglotGitignore } from './gitignoreGenerator';
 
@@ -21,19 +22,34 @@ export interface WorkspaceQualityResult {
   warnings: string[];
 }
 
-const DEFAULT_VSCODE_SETTINGS: Record<string, unknown> = {
+type JsonPrimitive = string | number | boolean | null;
+type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
+interface JsonObject {
+  [key: string]: JsonValue;
+}
+
+const DEFAULT_VSCODE_SETTINGS: Record<string, JsonPrimitive> = {
   'editor.formatOnSave': true,
   'files.eol': '\n',
   'files.trimTrailingWhitespace': true,
   'files.insertFinalNewline': true,
 };
 
-async function fileExists(filePath: string): Promise<boolean> {
+function parseJsoncObject(
+  raw: string,
+  fileLabel: string,
+): { ok: true; value: JsonObject } | { ok: false; error: string } {
   try {
-    await access(filePath);
-    return true;
-  } catch {
-    return false;
+    const parsed: JsonValue = JSON.parse(stripJsonc(raw));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: `${fileLabel} is not a JSON object.` };
+    }
+    return { ok: true, value: { ...parsed } };
+  } catch (error) {
+    return {
+      ok: false,
+      error: `Unable to parse ${fileLabel}: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
 }
 
@@ -91,29 +107,21 @@ export function buildEditorConfig(stacks: readonly StackProfile[]): string {
 
 /**
  * Non-destructively merges `formatOnSave` and LF/whitespace defaults into `.vscode/settings.json`.
- * Refuses to overwrite if the existing file is malformed JSON.
+ * Supports JSONC (comments and trailing commas) and refuses to overwrite malformed JSON.
  */
 export function mergeVscodeSettings(existingJson: string | null): JsonMergeResult {
-  let currentObj: Record<string, unknown> = {};
+  let currentObj: JsonObject = {};
 
   if (existingJson !== null && existingJson.trim().length > 0) {
-    try {
-      const parsed: unknown = JSON.parse(existingJson);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        return {
-          nextContent: existingJson,
-          changed: false,
-          parseError: '.vscode/settings.json is not a JSON object.',
-        };
-      }
-      currentObj = { ...(parsed as Record<string, unknown>) };
-    } catch (error: unknown) {
+    const parsed = parseJsoncObject(existingJson, '.vscode/settings.json');
+    if (!parsed.ok) {
       return {
         nextContent: existingJson,
         changed: false,
-        parseError: `Unable to parse .vscode/settings.json: ${error instanceof Error ? error.message : String(error)}`,
+        parseError: parsed.error,
       };
     }
+    currentObj = parsed.value;
   }
 
   let changed = false;
@@ -133,33 +141,25 @@ export function mergeVscodeSettings(existingJson: string | null): JsonMergeResul
 
 /**
  * Non-destructively merges EditorConfig + stack-specific recommended extensions into `.vscode/extensions.json`.
+ * Supports JSONC (comments and trailing commas).
  */
 export function mergeVscodeExtensions(
   existingJson: string | null,
   stacks: readonly StackProfile[],
 ): ExtensionsMergeResult {
-  let currentObj: Record<string, unknown> = {};
+  let currentObj: JsonObject = {};
 
   if (existingJson !== null && existingJson.trim().length > 0) {
-    try {
-      const parsed: unknown = JSON.parse(existingJson);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        return {
-          nextContent: existingJson,
-          added: [],
-          changed: false,
-          parseError: '.vscode/extensions.json is not a JSON object.',
-        };
-      }
-      currentObj = { ...(parsed as Record<string, unknown>) };
-    } catch (error: unknown) {
+    const parsed = parseJsoncObject(existingJson, '.vscode/extensions.json');
+    if (!parsed.ok) {
       return {
         nextContent: existingJson,
         added: [],
         changed: false,
-        parseError: `Unable to parse .vscode/extensions.json: ${error instanceof Error ? error.message : String(error)}`,
+        parseError: parsed.error,
       };
     }
+    currentObj = parsed.value;
   }
 
   const existingRecs = Array.isArray(currentObj.recommendations)
@@ -226,7 +226,7 @@ export async function applyWorkspaceQualityBaseline(
   const settingsPath = path.join(vscodeDir, 'settings.json');
   const extensionsPath = path.join(vscodeDir, 'extensions.json');
 
-  const existingSettings = await readFile(settingsPath, 'utf8').catch(() => null);
+  const existingSettings = await readFileIfExists(settingsPath);
   const settingsMerge = mergeVscodeSettings(existingSettings);
   if (settingsMerge.parseError) {
     warnings.push(settingsMerge.parseError);
@@ -236,7 +236,7 @@ export async function applyWorkspaceQualityBaseline(
     touchedFiles.push('.vscode/settings.json');
   }
 
-  const existingExtensions = await readFile(extensionsPath, 'utf8').catch(() => null);
+  const existingExtensions = await readFileIfExists(extensionsPath);
   const extensionsMerge = mergeVscodeExtensions(existingExtensions, stacks);
   if (extensionsMerge.parseError) {
     warnings.push(extensionsMerge.parseError);

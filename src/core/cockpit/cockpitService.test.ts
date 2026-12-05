@@ -53,4 +53,42 @@ describe('cockpitService', () => {
     expect(rbRes.ok).toBe(true);
     expect(readFileSync(path.join(tempDir, 'main.go'), 'utf8')).toContain('// safe v2');
   });
+
+  it('surfaces real Radar critical secrets, pending AGENTS rules, and active Git branch in setupRelease', async () => {
+    execFileSync('git', ['init', '-b', 'trunk'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.email', 'test@vibeguard.dev'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.name', 'VibeGuard Test'], { cwd: tempDir });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: tempDir });
+    writeFileSync(
+      path.join(tempDir, 'leak-a.ts'),
+      'export const a = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'leak-b.ts'),
+      'export const b = process.env.NEXT_PUBLIC_OPENAI_API_KEY;\n',
+      'utf8',
+    );
+    execFileSync('git', ['add', '-A'], { cwd: tempDir });
+    execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+    const snap = await getCockpitSnapshot(tempDir);
+    const gitCard = snap.setupCards.find((card) => card.id === 'git-secrets');
+    const radarItem = gitCard?.items.find((item) => item.id === 'radar-secrets');
+    expect(radarItem?.status).toBe('warning');
+    expect(radarItem?.detail).toContain('2');
+
+    const agentsCard = snap.setupCards.find((card) => card.id === 'agents-md');
+    const rulesItem = agentsCard?.items.find((item) => item.id === 'agents-rules');
+    expect(rulesItem?.status).toBe('missing');
+    expect(rulesItem?.detail).toContain('1');
+
+    const releaseRes = await runCockpitAction(tempDir, 'setupRelease');
+    expect(releaseRes.ok).toBe(true);
+    const workflow = readFileSync(
+      path.join(tempDir, '.github', 'workflows', 'release-please.yml'),
+      'utf8',
+    );
+    expect(workflow).toContain('- trunk');
+  });
 });

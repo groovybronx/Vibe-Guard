@@ -41,9 +41,11 @@ function createAllOkInput(
 }
 
 describe('setupGuard', () => {
-  it('detects .env ignore patterns in .gitignore', () => {
+  it('detects .env ignore patterns in .gitignore including negations', () => {
     expect(isEnvIgnoredInGitignore('node_modules/\n.env*\n')).toBe(true);
     expect(isEnvIgnoredInGitignore('# .env\n!.env\n')).toBe(false);
+    expect(isEnvIgnoredInGitignore('.env*\n!.env\n')).toBe(false);
+    expect(isEnvIgnoredInGitignore('.env*\n!.env\n.env\n')).toBe(true);
     expect(isEnvIgnoredInGitignore('dist/\n')).toBe(false);
   });
 

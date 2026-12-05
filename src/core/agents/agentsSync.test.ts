@@ -124,4 +124,74 @@ describe('agentsSync', () => {
       'go test ./...',
     ]);
   });
+
+  it('distinguishes missing package.json from malformed or non-object JSON', () => {
+    const missing = detectProjectContextFromPackageJson(null, 'demo-app');
+    expect(missing.parseError).toBeUndefined();
+
+    const malformed = detectProjectContextFromPackageJson('{not-valid-json', 'demo-app');
+    expect(malformed.projectName).toBe('demo-app');
+    expect(malformed.parseError).toBeDefined();
+
+    const arrayRoot = detectProjectContextFromPackageJson('["not", "an", "object"]', 'demo-app');
+    expect(arrayRoot.projectName).toBe('demo-app');
+    expect(arrayRoot.parseError).toContain('JSON object');
+
+    const stringRoot = detectProjectContextFromPackageJson('"hello"', 'demo-app');
+    expect(stringRoot.parseError).toContain('JSON object');
+  });
+
+  it('preserves CRLF line endings when updating an existing CRLF AGENTS.md', () => {
+    const existingCrlf = [
+      '# Team Rules',
+      '',
+      VIBEGUARD_START_MARKER,
+      '## Old Section',
+      VIBEGUARD_END_MARKER,
+      '',
+    ].join('\r\n');
+
+    const context = detectProjectContextFromPackageJson(null, 'demo-app');
+    const section = buildManagedSection(SAMPLE_RULES, 'en', context, '2026-12-04');
+    const merged = mergeAgentsMarkdown(existingCrlf, section, context);
+
+    expect(merged).toContain('\r\n');
+    expect(merged.replace(/\r\n/g, '')).not.toContain('\n');
+    expect(merged).toContain('Never configure wildcard CORS');
+  });
+
+  it('ignores managed date-stamp-only differences in hasSyncChanges (EN and FR)', () => {
+    const context = detectProjectContextFromPackageJson(null, 'demo-app');
+
+    const enDay1 = mergeAgentsMarkdown(
+      null,
+      buildManagedSection(SAMPLE_RULES, 'en', context, '2026-12-03'),
+      context,
+    );
+    const enDay2 = mergeAgentsMarkdown(
+      enDay1,
+      buildManagedSection(SAMPLE_RULES, 'en', context, '2026-12-04'),
+      context,
+    );
+    expect(hasSyncChanges(enDay1, enDay2)).toBe(false);
+
+    const frDay1 = mergeAgentsMarkdown(
+      null,
+      buildManagedSection(SAMPLE_RULES, 'fr', context, '2026-12-03'),
+      context,
+    );
+    const frDay2 = mergeAgentsMarkdown(
+      frDay1,
+      buildManagedSection(SAMPLE_RULES, 'fr', context, '2026-12-04'),
+      context,
+    );
+    expect(hasSyncChanges(frDay1, frDay2)).toBe(false);
+
+    const changedRules = mergeAgentsMarkdown(
+      enDay1,
+      buildManagedSection([], 'en', context, '2026-12-04'),
+      context,
+    );
+    expect(hasSyncChanges(enDay1, changedRules)).toBe(true);
+  });
 });

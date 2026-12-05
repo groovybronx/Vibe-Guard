@@ -16,6 +16,7 @@ export const LOCKFILE_NAMES: ReadonlySet<string> = new Set([
   'yarn.lock',
   'pnpm-lock.yaml',
   'bun.lockb',
+  'bun.lock',
   'Cargo.lock',
   'poetry.lock',
 ]);
@@ -54,12 +55,22 @@ export function isIgnoredPath(filePath: string): boolean {
 }
 
 /**
+ * Collapses redundant wildcard runs (triple stars and repeated globstar segments)
+ * to avoid catastrophic regex backtracking on long file paths.
+ */
+function canonicalizeGlob(glob: string): string {
+  let result = normalizePath(glob);
+  result = result.replace(/\*{3,}/g, '**');
+  result = result.replace(/(?:\*\*\/){2,}/g, '**/');
+  result = result.replace(/\/\*\*(?:\/\*\*)+$/g, '/**');
+  return result;
+}
+
+/**
  * Converts a glob pattern (supporting `**`, `*`, `?`) into a RegExp.
  */
 export function globToRegExp(glob: string): RegExp {
-  const normalizedGlob = normalizePath(glob)
-    .replace(/(?:\*\*\/){2,}/g, '**/')
-    .replace(/\*{3,}/g, '**');
+  const normalizedGlob = canonicalizeGlob(glob);
   let regexStr = '^';
   let i = 0;
 
@@ -68,7 +79,7 @@ export function globToRegExp(glob: string): RegExp {
     if (ch === '*') {
       if (normalizedGlob[i + 1] === '*') {
         if (normalizedGlob[i + 2] === '/') {
-          regexStr += '(?:.*/)?';
+          regexStr += '(?:[^/]+/)*';
           i += 3;
           continue;
         }
@@ -99,12 +110,12 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(regexStr);
 }
 
-function matchesCompiledPatterns(normalizedPath: string, compiled: readonly RegExp[]): boolean {
-  if (normalizedPath.length === 0) {
+function matchesCompiledPatterns(normalized: string, compiled: readonly RegExp[]): boolean {
+  if (normalized.length === 0) {
     return false;
   }
   for (const regex of compiled) {
-    if (regex.test(normalizedPath)) {
+    if (regex.test(normalized)) {
       return true;
     }
   }
@@ -129,8 +140,8 @@ export function matchesSensitivePath(filePath: string, patterns: readonly string
 }
 
 /**
- * Parses `git diff --numstat` (both NUL-delimited `-z` and newline-delimited) into structured entries.
- * Binary files (`-\t-\t<path>`) are recorded with 0 added/deleted lines.
+ * Parses `git diff --numstat` (both standard newline and `-z` NUL-delimited output)
+ * into structured entries. Binary files (`-\t-\t<path>`) are recorded with 0 added/deleted lines.
  */
 export function parseNumstat(numstatOutput: string): DiffStatEntry[] {
   if (numstatOutput.trim().length === 0) {
@@ -138,31 +149,35 @@ export function parseNumstat(numstatOutput: string): DiffStatEntry[] {
   }
 
   const entries: DiffStatEntry[] = [];
+
   if (numstatOutput.includes('\0')) {
     const tokens = numstatOutput.split('\0');
     for (let i = 0; i < tokens.length; i += 1) {
-      const token = tokens[i];
-      if (!token || token.length === 0) {
+      const record = tokens[i];
+      if (!record || record.length === 0) {
         continue;
       }
-      const parts = token.split('\t');
+      const parts = record.split('\t');
       if (parts.length < 3) {
         continue;
       }
-      const [addedStr, deletedStr, ...pathParts] = parts;
-      let rawPath = pathParts.join('\t');
-      // In `-z` mode, renames/copies emit `added\tdeleted\t\0oldPath\0newPath\0`
-      if (rawPath.length === 0 && i + 2 < tokens.length) {
-        rawPath = tokens[i + 2] ?? '';
-        i += 2;
-      }
-      const filePath = normalizePath(rawPath);
-      if (filePath.length === 0) {
-        continue;
-      }
+      const addedStr = parts[0] ?? '0';
+      const deletedStr = parts[1] ?? '0';
+      const pathPart = parts.slice(2).join('\t');
       const added = addedStr === '-' ? 0 : Number.parseInt(addedStr, 10) || 0;
       const deleted = deletedStr === '-' ? 0 : Number.parseInt(deletedStr, 10) || 0;
-      entries.push({ filePath, added, deleted });
+
+      // Rename/copy records in `-z` format have an empty path field followed by `oldPath\0newPath\0`.
+      if (pathPart.length === 0) {
+        const newPath = tokens[i + 2] ?? tokens[i + 1] ?? '';
+        i += 2;
+        if (newPath.length > 0) {
+          entries.push({ filePath: normalizePath(newPath), added, deleted });
+        }
+        continue;
+      }
+
+      entries.push({ filePath: normalizePath(pathPart), added, deleted });
     }
     return entries;
   }

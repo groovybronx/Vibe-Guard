@@ -36,7 +36,11 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function isDashboardInboundMessage(value: unknown): value is DashboardInboundMessage {
+type InboundMessageCandidate = object | string | number | boolean | null | undefined;
+
+function isDashboardInboundMessage(
+  value: InboundMessageCandidate,
+): value is DashboardInboundMessage {
   if (!value || typeof value !== 'object') {
     return false;
   }
@@ -49,7 +53,7 @@ function isDashboardInboundMessage(value: unknown): value is DashboardInboundMes
  */
 export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   private view: vscode.WebviewView | undefined;
-  private readonly disposables: vscode.Disposable[] = [];
+  private viewDisposables: vscode.Disposable[] = [];
   private readonly loadState: () => Promise<DashboardViewState>;
 
   public constructor(loadState: () => Promise<DashboardViewState>) {
@@ -57,14 +61,15 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
   }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
+    this.disposeViewListeners();
     this.view = webviewView;
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [],
     };
 
-    this.disposables.push(
-      webviewView.webview.onDidReceiveMessage((raw: unknown) => {
+    const messageListener = webviewView.webview.onDidReceiveMessage(
+      (raw: InboundMessageCandidate) => {
         if (!isDashboardInboundMessage(raw)) {
           return;
         }
@@ -78,15 +83,26 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
             void vscode.commands.executeCommand(raw.command);
           }
         }
-      }),
-      webviewView.onDidDispose(() => {
-        if (this.view === webviewView) {
-          this.view = undefined;
-        }
-      }),
+      },
     );
 
+    const disposeListener = webviewView.onDidDispose(() => {
+      if (this.view === webviewView) {
+        this.view = undefined;
+      }
+      this.disposeViewListeners();
+    });
+
+    this.viewDisposables.push(messageListener, disposeListener);
     void this.refresh();
+  }
+
+  private disposeViewListeners(): void {
+    const toDispose = this.viewDisposables;
+    this.viewDisposables = [];
+    for (const disposable of toDispose) {
+      disposable.dispose();
+    }
   }
 
   public async refresh(): Promise<void> {
@@ -349,11 +365,6 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
       grid-template-columns: 1fr 1fr;
       gap: 6px;
     }
-    .btn-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
     .btn {
       appearance: none;
       border: 1px solid transparent;
@@ -387,21 +398,6 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
     .btn-secondary:hover:not(:disabled) {
       background: var(--vscode-button-secondaryHoverBackground);
     }
-    .btn-debug-alert {
-      justify-content: space-between;
-      border-color: var(--vscode-testing-iconFailed, #f87171);
-    }
-    .pill-error {
-      font-size: 10px;
-      padding: 1px 5px;
-      border-radius: 4px;
-      background: rgba(248, 113, 113, 0.2);
-      color: var(--vscode-testing-iconFailed, #f87171);
-      max-width: 110px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
     .btn-icon {
       width: 14px;
       height: 14px;
@@ -409,16 +405,6 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
       display: inline-flex;
       align-items: center;
       justify-content: center;
-    }
-    .btn-label-group {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .group-divider {
-      border-top: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.2));
-      margin: 4px 0 2px;
-      padding-top: 6px;
     }
     .setup-card {
       border-color: color-mix(in srgb, var(--vscode-focusBorder, #38bdf8) 35%, transparent);
@@ -668,9 +654,7 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider, vscode
   }
 
   public dispose(): void {
-    for (const disposable of this.disposables) {
-      disposable.dispose();
-    }
-    this.disposables.length = 0;
+    this.view = undefined;
+    this.disposeViewListeners();
   }
 }

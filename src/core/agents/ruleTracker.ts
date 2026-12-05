@@ -107,7 +107,8 @@ function getTemplateForOccurrence(occ: TrackedOccurrence): RuleTemplate | null {
 }
 
 /**
- * Derives deduplicated, actionable project rules from tracked occurrences that reached `threshold`.
+ * Derives deduplicated, actionable project rules from tracked occurrences whose combined
+ * count for the same rule template reaches `threshold`.
  */
 export function deriveRecommendedRules(
   state: RuleTrackerState,
@@ -118,7 +119,7 @@ export function deriveRecommendedRules(
   const byRuleId = new Map<string, RecommendedRule>();
 
   for (const occ of Object.values(state.occurrences)) {
-    if (occ.count < effectiveThreshold) {
+    if (occ.count <= 0) {
       continue;
     }
     const template = getTemplateForOccurrence(occ);
@@ -129,7 +130,7 @@ export function deriveRecommendedRules(
     const text = locale === 'fr' ? template.fr : template.en;
     const existing = byRuleId.get(template.id);
     if (existing) {
-      existing.count = Math.max(existing.count, occ.count);
+      existing.count += occ.count;
     } else {
       byRuleId.set(template.id, {
         id: template.id,
@@ -140,12 +141,14 @@ export function deriveRecommendedRules(
     }
   }
 
-  return Array.from(byRuleId.values()).sort((a, b) => {
-    if (b.count !== a.count) {
-      return b.count - a.count;
-    }
-    return a.id.localeCompare(b.id);
-  });
+  return Array.from(byRuleId.values())
+    .filter((rule) => rule.count >= effectiveThreshold)
+    .sort((a, b) => {
+      if (b.count !== a.count) {
+        return b.count - a.count;
+      }
+      return a.id.localeCompare(b.id);
+    });
 }
 
 /**

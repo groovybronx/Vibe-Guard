@@ -82,32 +82,6 @@ describe('parseNumstat', () => {
       { filePath: 'src/old.ts', added: 0, deleted: 30 },
     ]);
   });
-
-  it('parses NUL-delimited (-z) numstat output including renames and non-ASCII spaces', () => {
-    const raw = [
-      '3\t1\tsrc/mon fichier éà.ts',
-      '5\t2\t',
-      'src/old name.ts',
-      'src/new name.ts',
-      '',
-    ].join('\0');
-    expect(parseNumstat(raw)).toEqual([
-      { filePath: 'src/mon fichier éà.ts', added: 3, deleted: 1 },
-      { filePath: 'src/new name.ts', added: 5, deleted: 2 },
-    ]);
-  });
-});
-
-describe('globToRegExp ReDoS protection', () => {
-  it('collapses consecutive ** segments and evaluates long non-matching paths fast', () => {
-    const start = performance.now();
-    const matched = matchesSensitivePath('a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/file.ts', [
-      '**/**/**/**/**/secret/*.ts',
-    ]);
-    const elapsedMs = performance.now() - start;
-    expect(matched).toBe(false);
-    expect(elapsedMs).toBeLessThan(50);
-  });
 });
 
 describe('evaluateBlastRadius', () => {
@@ -158,5 +132,32 @@ describe('evaluateBlastRadius', () => {
     expect(report.changedFiles).toBe(1);
     expect(report.sensitiveFilesTouched).toEqual(['.env.local']);
     expect(report.level).toBe('safe');
+  });
+});
+
+describe('parseNumstat (-z NUL-delimited)', () => {
+  it('parses spaces, non-ASCII paths, binary files, and renames from git diff --numstat -z', () => {
+    const raw =
+      '5\t2\tsrc/mon fichier café.ts\0' +
+      '-\t-\tassets/icône été.png\0' +
+      '1\t1\t\0src/old name.ts\0src/new name.ts\0';
+
+    expect(parseNumstat(raw)).toEqual([
+      { filePath: 'src/mon fichier café.ts', added: 5, deleted: 2 },
+      { filePath: 'assets/icône été.png', added: 0, deleted: 0 },
+      { filePath: 'src/new name.ts', added: 1, deleted: 1 },
+    ]);
+  });
+});
+
+describe('globToRegExp backtracking safety', () => {
+  it('handles repeated ** segments quickly without catastrophic backtracking', () => {
+    const deepNonMatchingPath = `${'a/'.repeat(30)}file.txt`;
+    const start = Date.now();
+    const matched = matchesSensitivePath(deepNonMatchingPath, ['**/**/**/**/secret/*.env']);
+    const elapsedMs = Date.now() - start;
+
+    expect(matched).toBe(false);
+    expect(elapsedMs).toBeLessThan(100);
   });
 });

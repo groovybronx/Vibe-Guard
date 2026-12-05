@@ -26,6 +26,22 @@ describe('envGuard.computeUpdatedGitignore', () => {
     expect(result.addedEntries).toEqual([]);
     expect(result.nextContent).toBe(existing);
   });
+
+  it('does not redundantly append .env entries when .env* already covers them', () => {
+    const existing = 'node_modules/\n.env*\n';
+    const result = computeUpdatedGitignore(existing);
+    expect(result.changed).toBe(false);
+    expect(result.addedEntries).toEqual([]);
+    expect(result.nextContent).toBe(existing);
+  });
+
+  it('re-protects .env when a later negation rule (!.env) un-ignores it', () => {
+    const existing = '.env*\n!.env\n';
+    const result = computeUpdatedGitignore(existing);
+    expect(result.changed).toBe(true);
+    expect(result.addedEntries).toEqual(['.env']);
+    expect(result.nextContent).toBe('.env*\n!.env\n.env\n');
+  });
 });
 
 describe('debugConfig.detectStackFromFiles', () => {

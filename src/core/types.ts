@@ -74,3 +74,5 @@ export interface VibeGuardConfig {
   radarDebounceMs: number;
   autoSnapshot: AutoSnapshotConfig;
 }
+
+export type ReleaseType = 'node' | 'python' | 'go' | 'rust' | 'php' | 'dart' | 'simple';

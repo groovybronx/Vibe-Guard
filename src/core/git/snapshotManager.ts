@@ -1,9 +1,13 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { t } from '../i18n';
 import type { SnapshotMeta } from '../types';
-import { GitClient } from './gitClient';
+import { GitClient, parseNullDelimitedPaths } from './gitClient';
 
 const SNAPSHOT_REF_PREFIX = 'refs/vibeguard/snapshots';
 const AUTO_SNAPSHOT_MESSAGE_PREFIX = 'vibeguard:auto:';
+const SNAPSHOT_REF_PATTERN = /^refs\/vibeguard\/snapshots\/[A-Za-z0-9._-]+$/;
 
 export interface RollbackResult {
   restored: boolean;
@@ -12,31 +16,53 @@ export interface RollbackResult {
 }
 
 /**
+ * Validates that a Git ref strictly targets an isolated VibeGuard snapshot ref.
+ */
+export function isValidSnapshotRef(ref: string): boolean {
+  return SNAPSHOT_REF_PATTERN.test(ref) && !ref.includes('..');
+}
+
+/**
  * Manages isolated VibeGuard snapshots under `refs/vibeguard/snapshots/`
- * without ever modifying `main` or `HEAD` commit history.
+ * without ever modifying `main`, `HEAD`, or `.git/index`.
  */
 export class SnapshotManager {
   private readonly git: GitClient;
-  private snapshotQueue: Promise<unknown> = Promise.resolve();
+  private snapshotQueue: Promise<void> = Promise.resolve();
+  private lastTimestampMs = 0;
 
   public constructor(git: GitClient) {
     this.git = git;
   }
 
   /**
-   * Creates an isolated snapshot of the current working tree (tracked + untracked files)
-   * and stores it under `refs/vibeguard/snapshots/<timestamp>`.
-   * Serializes concurrent calls sequentially so every requested label is preserved,
-   * and returns `null` if the repository has no commits or is clean.
+   * Creates an isolated snapshot of the current working tree (including tracked edits,
+   * deletions, and untracked non-ignored files) using a temporary `GIT_INDEX_FILE`
+   * and stores it under `refs/vibeguard/snapshots/<timestamp>-<sha7>`.
+   *
+   * Serializes concurrent calls in a queue so distinct labels (`auto`, `manual`,
+   * `pre-rollback-backup`) are never overwritten or coalesced into one another.
+   * Returns `null` if the repository is uninitialized, has no commits, or is clean.
    */
   public async createSnapshot(label = 'manual'): Promise<SnapshotMeta | null> {
-    const runTask = (): Promise<SnapshotMeta | null> => this.createSnapshotInternal(label);
-    const queued = this.snapshotQueue.then(runTask, runTask);
-    this.snapshotQueue = queued.then(
-      () => undefined,
-      () => undefined,
-    );
-    return queued;
+    let releaseCurrent: () => void = () => {};
+    const waitForPrevious = this.snapshotQueue;
+    this.snapshotQueue = new Promise<void>((resolve) => {
+      releaseCurrent = resolve;
+    });
+
+    await waitForPrevious;
+    try {
+      return await this.createSnapshotInternal(label);
+    } finally {
+      releaseCurrent();
+    }
+  }
+
+  private nextMonotonicTimestamp(): number {
+    const now = Date.now();
+    this.lastTimestampMs = now > this.lastTimestampMs ? now : this.lastTimestampMs + 1;
+    return this.lastTimestampMs;
   }
 
   private async createSnapshotInternal(label: string): Promise<SnapshotMeta | null> {
@@ -51,30 +77,111 @@ export class SnapshotManager {
     }
 
     const dirtyFiles = await this.git.getDirtyFiles();
-    const now = Date.now();
-    const message = `vibeguard:${label}:${new Date(now).toISOString()}`;
-
-    const sha = await this.git.createWorkingTreeSnapshotCommit(message);
-    if (!sha) {
+    if (dirtyFiles.length === 0) {
       return null;
     }
 
-    const id = `${now}-${sha.slice(0, 7)}`;
-    const ref = `${SNAPSHOT_REF_PREFIX}/${id}`;
-    const updateRefResult = await this.git.run(['update-ref', ref, sha]);
-    if (!updateRefResult.ok) {
+    const [headResult, headTreeResult] = await Promise.all([
+      this.git.run(['rev-parse', 'HEAD']),
+      this.git.run(['rev-parse', 'HEAD^{tree}']),
+    ]);
+    if (!headResult.ok || !headTreeResult.ok) {
       throw new Error(
-        updateRefResult.stderr || updateRefResult.errorMessage || 'git update-ref failed',
+        `Failed to resolve HEAD before snapshot: ${headResult.stderr || headTreeResult.stderr || 'unknown git error'}`,
       );
     }
 
-    return {
-      id,
-      ref,
-      message,
-      createdAt: now,
-      filesCount: dirtyFiles.length,
+    const headSha = headResult.stdout.trim();
+    const headTreeSha = headTreeResult.stdout.trim();
+    const tempDir = await mkdtemp(path.join(os.tmpdir(), 'vibeguard-snap-index-'));
+    const tempIndexPath = path.join(tempDir, 'index');
+    const tempIndexEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      GIT_INDEX_FILE: tempIndexPath,
     };
+
+    try {
+      const readTreeRes = await this.git.run(['read-tree', 'HEAD'], { env: tempIndexEnv });
+      if (!readTreeRes.ok) {
+        throw new Error(
+          `git read-tree failed: ${readTreeRes.stderr || readTreeRes.errorMessage || 'unknown error'}`,
+        );
+      }
+
+      const addRes = await this.git.run(['add', '-A'], { env: tempIndexEnv });
+      if (!addRes.ok) {
+        throw new Error(
+          `git add -A failed: ${addRes.stderr || addRes.errorMessage || 'unknown error'}`,
+        );
+      }
+
+      const writeTreeRes = await this.git.run(['write-tree'], { env: tempIndexEnv });
+      if (!writeTreeRes.ok) {
+        throw new Error(
+          `git write-tree failed: ${writeTreeRes.stderr || writeTreeRes.errorMessage || 'unknown error'}`,
+        );
+      }
+
+      const treeSha = writeTreeRes.stdout.trim();
+      if (treeSha.length === 0 || treeSha === headTreeSha) {
+        return null;
+      }
+
+      const now = this.nextMonotonicTimestamp();
+      const message = `vibeguard:${label}:${new Date(now).toISOString()}`;
+
+      const commitArgs = [
+        '-c',
+        'commit.gpgsign=false',
+        'commit-tree',
+        treeSha,
+        '-p',
+        headSha,
+        '-m',
+        message,
+      ];
+      let commitRes = await this.git.run(commitArgs);
+      if (!commitRes.ok) {
+        // Fallback identity if the user has not configured global git user.name / user.email yet.
+        const fallbackEnv: NodeJS.ProcessEnv = {
+          ...process.env,
+          GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME || 'VibeGuard',
+          GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL || 'vibeguard@local',
+          GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME || 'VibeGuard',
+          GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL || 'vibeguard@local',
+        };
+        commitRes = await this.git.run(commitArgs, { env: fallbackEnv });
+      }
+      if (!commitRes.ok) {
+        throw new Error(
+          `git commit-tree failed: ${commitRes.stderr || commitRes.errorMessage || 'unknown error'}`,
+        );
+      }
+
+      const commitSha = commitRes.stdout.trim();
+      if (commitSha.length === 0) {
+        throw new Error('git commit-tree returned an empty commit SHA.');
+      }
+
+      const id = `${now}-${commitSha.slice(0, 7)}`;
+      const ref = `${SNAPSHOT_REF_PREFIX}/${id}`;
+      const updateRefResult = await this.git.run(['update-ref', ref, commitSha]);
+      if (!updateRefResult.ok) {
+        throw new Error(
+          `git update-ref failed: ${updateRefResult.stderr || updateRefResult.errorMessage || 'unknown error'}`,
+        );
+      }
+
+      return {
+        id,
+        ref,
+        message,
+        createdAt: now,
+        filesCount: dirtyFiles.length,
+      };
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
   }
 
   /**
@@ -103,7 +210,7 @@ export class SnapshotManager {
         continue;
       }
       const [ref = '', _sha = '', unixStr = '0', subject = ''] = line.split('\t');
-      if (!ref.startsWith(SNAPSHOT_REF_PREFIX)) {
+      if (!ref.startsWith(`${SNAPSHOT_REF_PREFIX}/`)) {
         continue;
       }
       const id = ref.slice(SNAPSHOT_REF_PREFIX.length + 1);
@@ -145,6 +252,9 @@ export class SnapshotManager {
 
     let removed = 0;
     for (const stale of autoSnapshots.slice(keepCount)) {
+      if (!isValidSnapshotRef(stale.ref)) {
+        continue;
+      }
       const delResult = await this.git.run(['update-ref', '-d', stale.ref]);
       if (delResult.ok) {
         removed += 1;
@@ -153,25 +263,20 @@ export class SnapshotManager {
     return removed;
   }
 
-  private assertValidSnapshotRef(ref: string): void {
-    if (!ref.startsWith(`${SNAPSHOT_REF_PREFIX}/`)) {
-      throw new Error(`Invalid snapshot ref: ${ref}`);
-    }
-  }
-
   /**
    * Returns the list of files that differ between the current working tree and the target snapshot.
    */
   public async getImpactedFiles(ref: string): Promise<string[]> {
-    this.assertValidSnapshotRef(ref);
+    if (!isValidSnapshotRef(ref)) {
+      return [];
+    }
+
     const diffResult = await this.git.run(['diff', '--name-only', '-z', ref]);
     const files = new Set<string>();
 
     if (diffResult.ok && diffResult.stdout.length > 0) {
-      for (const entry of diffResult.stdout.split('\0')) {
-        if (entry.length > 0) {
-          files.add(entry);
-        }
+      for (const filePath of parseNullDelimitedPaths(diffResult.stdout)) {
+        files.add(filePath);
       }
     }
 
@@ -184,11 +289,10 @@ export class SnapshotManager {
   }
 
   /**
-   * Restores tracked files to the state captured in `ref`.
+   * Restores files to the state captured in `ref`.
    * Always creates a safety backup snapshot first so no work is permanently lost.
    */
   public async rollbackToSnapshot(ref: string): Promise<RollbackResult> {
-    this.assertValidSnapshotRef(ref);
     const isRepo = await this.git.isRepository();
     if (!isRepo) {
       return {
@@ -198,7 +302,24 @@ export class SnapshotManager {
       };
     }
 
-    const backupSnapshot = await this.createSnapshot('pre-rollback-backup');
+    if (!isValidSnapshotRef(ref)) {
+      return {
+        restored: false,
+        backupSnapshot: null,
+        errorMessage: t('snapshot.error.rollbackFailed'),
+      };
+    }
+
+    let backupSnapshot: SnapshotMeta | null = null;
+    try {
+      backupSnapshot = await this.createSnapshot('pre-rollback-backup');
+    } catch (error) {
+      return {
+        restored: false,
+        backupSnapshot: null,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      };
+    }
 
     const checkoutResult = await this.git.run(['checkout', ref, '--', '.']);
     if (!checkoutResult.ok) {

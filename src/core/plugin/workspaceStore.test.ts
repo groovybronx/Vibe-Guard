@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  isPathWithinDirectory,
   isPluginDirectory,
   isSameDirectory,
   loadWorkspaceRegistry,
@@ -77,5 +78,25 @@ describe('workspaceStore', () => {
     const pruned = await loadWorkspaceRegistry(dataDir);
     expect(pruned.recentWorkspaces).toEqual([path.resolve(projB)]);
     expect(pruned.activeWorkspace).toBe(path.resolve(projB));
+  });
+
+  it('serializes concurrent recordActiveWorkspace writes without losing entries and validates path containment', async () => {
+    const dataDir = path.join(tempDir, 'concurrent-data');
+    const dirs = ['ws-1', 'ws-2', 'ws-3', 'ws-4'].map((name) => {
+      const full = path.join(tempDir, name);
+      mkdirSync(full);
+      return full;
+    });
+    const nested = path.join(dirs[0]!, 'packages', 'web');
+    mkdirSync(nested, { recursive: true });
+
+    await Promise.all(dirs.map((dir) => recordActiveWorkspace(dataDir, dir)));
+    const loaded = await loadWorkspaceRegistry(dataDir);
+    for (const dir of dirs) {
+      expect(loaded.recentWorkspaces).toContain(path.resolve(dir));
+    }
+
+    expect(await isPathWithinDirectory(nested, dirs[0]!)).toBe(true);
+    expect(await isPathWithinDirectory(dirs[1]!, dirs[0]!)).toBe(false);
   });
 });

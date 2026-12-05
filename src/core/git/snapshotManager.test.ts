@@ -115,8 +115,36 @@ describe('SnapshotManager', () => {
     }
   });
 
-  it('serializes concurrent createSnapshot calls without overwriting distinct labels', async () => {
-    writeFileSync(path.join(tempDir, 'app.ts'), 'export const version = 2;\n', 'utf8');
+  it('captures untracked files without modifying the git index and restores them on rollback', async () => {
+    writeFileSync(path.join(tempDir, 'new-feature.ts'), 'export const feature = "v1";\n', 'utf8');
+
+    const snap = await manager.createSnapshot('manual');
+    expect(snap).not.toBeNull();
+    expect(snap?.filesCount).toBe(1);
+
+    // Ensure `.git/index` was not polluted (new-feature.ts must still be untracked)
+    const untracked = await git.getUntrackedFiles();
+    expect(untracked).toContain('new-feature.ts');
+
+    // Overwrite untracked file and rollback
+    writeFileSync(
+      path.join(tempDir, 'new-feature.ts'),
+      'export const feature = "broken";\n',
+      'utf8',
+    );
+    const rollbackRes = await manager.rollbackToSnapshot(snap!.ref);
+    expect(rollbackRes.restored).toBe(true);
+    expect(rollbackRes.backupSnapshot).not.toBeNull();
+    expect(rollbackRes.backupSnapshot?.message.startsWith('vibeguard:pre-rollback-backup:')).toBe(
+      true,
+    );
+
+    const restored = readFileSync(path.join(tempDir, 'new-feature.ts'), 'utf8');
+    expect(restored).toBe('export const feature = "v1";\n');
+  });
+
+  it('serializes concurrent auto and pre-rollback-backup snapshots without overwriting labels', async () => {
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const version = 10;\n', 'utf8');
 
     const [autoSnap, backupSnap] = await Promise.all([
       manager.createSnapshot('auto'),
@@ -125,44 +153,51 @@ describe('SnapshotManager', () => {
 
     expect(autoSnap).not.toBeNull();
     expect(backupSnap).not.toBeNull();
+    expect(autoSnap?.ref).not.toBe(backupSnap?.ref);
     expect(autoSnap?.message.startsWith('vibeguard:auto:')).toBe(true);
     expect(backupSnap?.message.startsWith('vibeguard:pre-rollback-backup:')).toBe(true);
-    expect(autoSnap?.ref).not.toBe(backupSnap?.ref);
+
+    // Pruning all auto snapshots must keep the concurrent backup snapshot
+    const pruned = await manager.pruneAutoSnapshots(0);
+    expect(pruned).toBe(1);
+
+    const remaining = await manager.listSnapshots();
+    expect(remaining.map((s) => s.ref)).toContain(backupSnap!.ref);
+    expect(remaining.map((s) => s.ref)).not.toContain(autoSnap!.ref);
   });
 
-  it('captures untracked-only changes in snapshots and pre-rollback backups', async () => {
-    writeFileSync(path.join(tempDir, 'untracked.ts'), 'export const fresh = true;\n', 'utf8');
-
-    const snap = await manager.createSnapshot('manual');
-    expect(snap).not.toBeNull();
-    expect(snap?.filesCount).toBe(1);
-
-    writeFileSync(path.join(tempDir, 'untracked.ts'), 'export const fresh = false;\n', 'utf8');
-    const rollback = await manager.rollbackToSnapshot(snap!.ref);
-    expect(rollback.restored).toBe(true);
-    expect(rollback.backupSnapshot).not.toBeNull();
-    expect(readFileSync(path.join(tempDir, 'untracked.ts'), 'utf8')).toBe(
-      'export const fresh = true;\n',
-    );
-  });
-
-  it('handles filenames with spaces and non-ASCII characters via -z git output', async () => {
-    const specialName = 'mon fichier éàü.ts';
-    writeFileSync(path.join(tempDir, specialName), 'export const ok = true;\n', 'utf8');
+  it('handles filenames with spaces and non-ASCII characters across dirty, snapshot, and impacted files', async () => {
+    const specialName = 'dossier café/mon fichier été.ts';
+    const fullPath = path.join(tempDir, specialName);
+    execFileSync('mkdir', ['-p', path.dirname(fullPath)]);
+    writeFileSync(fullPath, 'export const label = "v1";\n', 'utf8');
 
     const dirty = await git.getDirtyFiles();
-    const untracked = await git.getUntrackedFiles();
     expect(dirty).toContain(specialName);
-    expect(untracked).toContain(specialName);
 
     const snap = await manager.createSnapshot('manual');
     expect(snap).not.toBeNull();
+
+    writeFileSync(fullPath, 'export const label = "v2";\n', 'utf8');
     const impacted = await manager.getImpactedFiles(snap!.ref);
     expect(impacted).toContain(specialName);
   });
 
-  it('rejects snapshot refs outside refs/vibeguard/snapshots/', async () => {
-    await expect(manager.getImpactedFiles('HEAD')).rejects.toThrow('Invalid snapshot ref');
-    await expect(manager.rollbackToSnapshot('main')).rejects.toThrow('Invalid snapshot ref');
+  it('rejects invalid or non-snapshot refs in rollbackToSnapshot and getImpactedFiles', async () => {
+    expect(await manager.getImpactedFiles('HEAD')).toEqual([]);
+    expect(await manager.getImpactedFiles('--all')).toEqual([]);
+    expect(await manager.getImpactedFiles('refs/vibeguard/snapshots/a..b')).toEqual([]);
+
+    const res = await manager.rollbackToSnapshot('refs/heads/main');
+    expect(res.restored).toBe(false);
+    expect(res.backupSnapshot).toBeNull();
+  });
+
+  it('rejects option-like remote URLs and branch names in GitClient.addRemoteAndPush', async () => {
+    const badUrl = await git.addRemoteAndPush('--upload-pack=evil', 'main');
+    expect(badUrl.ok).toBe(false);
+
+    const badBranch = await git.addRemoteAndPush('https://github.com/org/repo.git', '--force');
+    expect(badBranch.ok).toBe(false);
   });
 });

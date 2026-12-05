@@ -1,5 +1,7 @@
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { fileExists, readFileIfExists } from '../fs/fsHelpers';
+import { detectWorkspaceStacks } from '../stacks/stackRegistry';
 
 export type DetectedStack = 'vscode-extension' | 'nextjs' | 'vite' | 'nodejs' | 'python';
 
@@ -13,7 +15,19 @@ export interface LaunchConfiguration {
   name: string;
   type: string;
   request: 'launch' | 'attach';
-  [key: string]: unknown;
+  args?: string[];
+  outFiles?: string[];
+  command?: string;
+  serverReadyAction?: {
+    pattern: string;
+    uriFormat: string;
+    action: string;
+  };
+  url?: string;
+  webRoot?: string;
+  program?: string;
+  console?: string;
+  skipFiles?: string[];
 }
 
 export interface LaunchConfigFile {
@@ -28,9 +42,9 @@ export interface WriteLaunchConfigResult {
 }
 
 interface ParsedPackageJson {
-  engines?: Record<string, unknown>;
-  dependencies?: Record<string, unknown>;
-  devDependencies?: Record<string, unknown>;
+  engines?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
 }
 
 /**
@@ -44,7 +58,7 @@ export function detectStackFromFiles(input: StackDetectionInput): DetectedStack 
         return 'vscode-extension';
       }
 
-      const allDeps: Record<string, unknown> = {
+      const allDeps: Record<string, string> = {
         ...(pkg.dependencies ?? {}),
         ...(pkg.devDependencies ?? {}),
       };
@@ -67,36 +81,24 @@ export function detectStackFromFiles(input: StackDetectionInput): DetectedStack 
   return 'nodejs';
 }
 
-async function fileExists(filePath: string): Promise<boolean> {
-  try {
-    await access(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Detects the workspace stack by inspecting `package.json`, `pyproject.toml`, and `requirements.txt`.
+ * Detects the workspace stack via the unified `stackRegistry` and `package.json` metadata.
  */
 export async function detectWorkspaceStack(workspaceRoot: string): Promise<DetectedStack> {
-  let packageJsonContent: string | null = null;
-  try {
-    packageJsonContent = await readFile(path.join(workspaceRoot, 'package.json'), 'utf8');
-  } catch {
-    packageJsonContent = null;
-  }
-
-  const [hasPyproject, hasRequirements] = await Promise.all([
-    fileExists(path.join(workspaceRoot, 'pyproject.toml')),
-    fileExists(path.join(workspaceRoot, 'requirements.txt')),
+  const [packageJsonContent, detected] = await Promise.all([
+    readFileIfExists(path.join(workspaceRoot, 'package.json')),
+    detectWorkspaceStacks(workspaceRoot),
   ]);
 
-  return detectStackFromFiles({
-    packageJsonContent,
-    hasPyproject,
-    hasRequirements,
-  });
+  if (packageJsonContent !== null) {
+    return detectStackFromFiles({ packageJsonContent });
+  }
+
+  if (detected.all.some((stack) => stack.id === 'python')) {
+    return 'python';
+  }
+
+  return 'nodejs';
 }
 
 /**

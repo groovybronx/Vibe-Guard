@@ -58,7 +58,12 @@ describe('hookHandlers', () => {
 
   it('flags destructive shell commands with force_ask and allows safe commands', async () => {
     expect(isDestructiveShellCommand('git push --force origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('rm -r -f .git')).not.toBeNull();
+    expect(isDestructiveShellCommand('rm -fr .git')).not.toBeNull();
+    expect(isDestructiveShellCommand('rm --recursive --force ./repo/.git')).not.toBeNull();
     expect(isDestructiveShellCommand('git push --force-with-lease origin feat/x')).toBeNull();
+    expect(isDestructiveShellCommand('rm -rf node_modules')).toBeNull();
+    expect(isDestructiveShellCommand('rm -f .gitignore')).toBeNull();
 
     const forceRes = await handlePreToolUse({
       cwd: tempDir,
@@ -76,6 +81,7 @@ describe('hookHandlers', () => {
   it('asks non-blockingly when writing app code without PRD.md, but allows docs/configs', async () => {
     expect(isDocumentationOrConfigPath('PRD.md')).toBe(true);
     expect(isDocumentationOrConfigPath('src/index.ts')).toBe(false);
+    expect(isDocumentationOrConfigPath('')).toBe(false);
 
     const docWrite = await handlePreToolUse({
       cwd: tempDir,

@@ -8,26 +8,6 @@ import type { BlastRadiusReport, SnapshotMeta } from '../../core/types';
 
 export type DashboardLocale = 'en' | 'fr';
 
-export type SetupGuardActionId =
-  | 'initGit'
-  | 'protectEnv'
-  | 'initWorkspaceQuality'
-  | 'initLefthook'
-  | 'initDebugConfig'
-  | 'initGithubRepo'
-  | 'configureGithubSecurity'
-  | 'initGithubWorkflow'
-  | 'initReleaseGuard'
-  | 'syncAgentsMd';
-
-export interface SetupGuardAction {
-  id: SetupGuardActionId;
-  command: string;
-  label: string;
-  description: string;
-  badge?: string;
-}
-
 export interface DashboardBlastState {
   level: 'ok' | 'warning' | 'critical' | 'inactive';
   fillPercent: number;
@@ -65,7 +45,6 @@ export interface DashboardViewState {
   blast: DashboardBlastState;
   git: DashboardGitState;
   prdCompass: DashboardPrdCompass;
-  setupActions: SetupGuardAction[];
   setupCards: SetupGuardCard[];
 }
 
@@ -205,125 +184,6 @@ function computeBlastState(input: DashboardModelInput): DashboardBlastState {
   };
 }
 
-function computeSetupActions(input: DashboardModelInput): SetupGuardAction[] {
-  const { locale } = input;
-  const actions: SetupGuardAction[] = [];
-
-  if (!input.isGitRepo) {
-    actions.push({
-      id: 'initGit',
-      command: 'vibeguard.initGit',
-      label: locale === 'fr' ? 'Initialiser Git (1 clic)' : 'Initialize Git (1 click)',
-      description:
-        locale === 'fr' ? 'Crée main + .gitignore sûr' : 'Creates main + safe .gitignore',
-    });
-  }
-
-  if (!input.isEnvIgnored) {
-    actions.push({
-      id: 'protectEnv',
-      command: 'vibeguard.protectEnv',
-      label: locale === 'fr' ? 'Protéger .env dans .gitignore' : 'Protect .env in .gitignore',
-      description: locale === 'fr' ? 'Exclut .env et .env.*' : 'Excludes .env and .env.*',
-    });
-  }
-
-  if (input.hasWorkspaceQuality === false) {
-    actions.push({
-      id: 'initWorkspaceQuality',
-      command: 'vibeguard.initWorkspaceQuality',
-      label: locale === 'fr' ? 'Socle Qualité & Stack' : 'Workspace Quality & Stack',
-      description:
-        locale === 'fr'
-          ? '.editorconfig + .gitignore + formatOnSave'
-          : '.editorconfig + .gitignore + formatOnSave',
-    });
-  }
-
-  if (input.isGitRepo && input.hasLefthookConfig === false) {
-    actions.push({
-      id: 'initLefthook',
-      command: 'vibeguard.initLefthook',
-      label:
-        locale === 'fr' ? 'Hooks Git (Lefthook + Gitleaks)' : 'Git Hooks (Lefthook + Gitleaks)',
-      description:
-        locale === 'fr'
-          ? 'Scan secrets + lint + Conventional Commits'
-          : 'Secret scan + lint + Conventional Commits',
-    });
-  }
-
-  if (!input.hasLaunchConfig) {
-    actions.push({
-      id: 'initDebugConfig',
-      command: 'vibeguard.initDebugConfig',
-      label: locale === 'fr' ? 'Configurer le Debug F5' : 'Configure F5 Debug',
-      description: locale === 'fr' ? 'Génère .vscode/launch.json' : 'Generates .vscode/launch.json',
-    });
-  }
-
-  if (input.isGitRepo && !input.hasRemoteOrigin) {
-    actions.push({
-      id: 'initGithubRepo',
-      command: 'vibeguard.initGithubRepo',
-      label: locale === 'fr' ? 'Connecter / Créer repo GitHub' : 'Connect / Create GitHub repo',
-      description:
-        locale === 'fr' ? 'Public / Privé + sécurité native' : 'Public / Private + native security',
-    });
-  }
-
-  if (input.isGitRepo && input.hasRemoteOrigin && input.hasDependabotConfig === false) {
-    actions.push({
-      id: 'configureGithubSecurity',
-      command: 'vibeguard.configureGithubSecurity',
-      label: locale === 'fr' ? 'Sécuriser GitHub' : 'Secure GitHub Repo',
-      description:
-        locale === 'fr'
-          ? 'Push Protection · Dependabot · CodeQL · Ruleset'
-          : 'Push Protection · Dependabot · CodeQL · Ruleset',
-    });
-  }
-
-  if (input.isGitRepo && !input.hasGithubWorkflow && input.hasDetectableCiScripts) {
-    actions.push({
-      id: 'initGithubWorkflow',
-      command: 'vibeguard.initGithubWorkflow',
-      label: locale === 'fr' ? 'Générer CI GitHub Actions' : 'Generate GitHub Actions CI',
-      description:
-        locale === 'fr' ? 'Crée .github/workflows/ci.yml' : 'Creates .github/workflows/ci.yml',
-    });
-  }
-
-  if (input.isGitRepo && input.hasRemoteOrigin && !input.hasReleaseGuard) {
-    actions.push({
-      id: 'initReleaseGuard',
-      command: 'vibeguard.initReleaseGuard',
-      label: locale === 'fr' ? 'Configurer Release & Changelog' : 'Setup Release & Changelog',
-      description:
-        locale === 'fr' ? 'release-please + CHANGELOG.md' : 'release-please + CHANGELOG.md',
-    });
-  }
-
-  if (!input.hasAgentsMd || input.pendingAgentsRuleCount > 0) {
-    const pending = input.pendingAgentsRuleCount;
-    actions.push({
-      id: 'syncAgentsMd',
-      command: 'vibeguard.syncAgentsMd',
-      label: locale === 'fr' ? 'Synchroniser AGENTS.md' : 'Sync AGENTS.md',
-      description: !input.hasAgentsMd
-        ? locale === 'fr'
-          ? 'Créer AGENTS.md avec les règles projet'
-          : 'Create AGENTS.md with project rules'
-        : locale === 'fr'
-          ? `${pending} nouvelle(s) règle(s) prête(s)`
-          : `${pending} new rule(s) ready`,
-      badge: pending > 0 ? `${pending}` : undefined,
-    });
-  }
-
-  return actions;
-}
-
 /**
  * Pure deterministic builder for the modular Cockpit Dashboard state (zero vscode dependency).
  */
@@ -423,7 +283,6 @@ export function buildDashboardState(input: DashboardModelInput): DashboardViewSt
       snapshotTooltip,
     },
     prdCompass,
-    setupActions: computeSetupActions(input),
     setupCards,
   };
 }

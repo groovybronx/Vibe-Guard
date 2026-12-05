@@ -8,10 +8,29 @@ interface AstLocation {
   end: { line: number; column: number };
 }
 
+type AstFieldValue =
+  | AstNode
+  | Array<AstNode | null | undefined>
+  | AstLocation
+  | string
+  | number
+  | boolean
+  | null
+  | undefined;
+
 interface AstNode {
   type: string;
   loc?: AstLocation | null;
-  [key: string]: unknown;
+  name?: string;
+  operator?: string;
+  callee?: AstNode | null;
+  object?: AstNode | null;
+  property?: AstNode | null;
+  argument?: AstNode | null;
+  left?: AstNode | null;
+  elements?: Array<AstNode | null>;
+  arguments?: Array<AstNode | null>;
+  [key: string]: AstFieldValue;
 }
 
 const NETWORK_CALLEE_NAMES = new Set([
@@ -24,15 +43,28 @@ const NETWORK_CALLEE_NAMES = new Set([
 
 const AI_SDK_OBJECT_NAMES = new Set(['openai', 'anthropic', 'axios', 'ai']);
 
-function isAstNode(value: unknown): value is AstNode {
-  return typeof value === 'object' && value !== null && 'type' in value;
+function isAstNode(value: AstFieldValue): value is AstNode {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && 'type' in value;
 }
 
-function walkAst(node: unknown, visitor: (n: AstNode) => void): void {
+function isCallNode(node: AstNode): boolean {
+  return node.type === 'CallExpression' || node.type === 'OptionalCallExpression';
+}
+
+function isMemberNode(node: AstNode): boolean {
+  return node.type === 'MemberExpression' || node.type === 'OptionalMemberExpression';
+}
+
+/**
+ * Walks an AST depth-first and stops immediately when `visitor` returns `true`.
+ */
+function walkAst(node: AstFieldValue, visitor: (n: AstNode) => boolean | void): boolean {
   if (!isAstNode(node)) {
-    return;
+    return false;
   }
-  visitor(node);
+  if (visitor(node) === true) {
+    return true;
+  }
 
   for (const key of Object.keys(node)) {
     if (key === 'loc' || key === 'start' || key === 'end' || key === 'extra') {
@@ -41,12 +73,17 @@ function walkAst(node: unknown, visitor: (n: AstNode) => void): void {
     const child = node[key];
     if (Array.isArray(child)) {
       for (const item of child) {
-        walkAst(item, visitor);
+        if (walkAst(item, visitor)) {
+          return true;
+        }
       }
     } else if (isAstNode(child)) {
-      walkAst(child, visitor);
+      if (walkAst(child, visitor)) {
+        return true;
+      }
     }
   }
+  return false;
 }
 
 function toTextRange(loc: AstLocation | null | undefined, fallbackLine = 0): TextRange {
@@ -62,14 +99,14 @@ function toTextRange(loc: AstLocation | null | undefined, fallbackLine = 0): Tex
   };
 }
 
-function getCalleeName(callee: unknown): string | null {
+function getCalleeName(callee: AstFieldValue): string | null {
   if (!isAstNode(callee)) {
     return null;
   }
   if (callee.type === 'Identifier' && typeof callee.name === 'string') {
     return callee.name;
   }
-  if (callee.type === 'MemberExpression') {
+  if (isMemberNode(callee)) {
     const objName = getRootObjectName(callee.object);
     const prop = isAstNode(callee.property) ? callee.property : null;
     const propName = prop && typeof prop.name === 'string' ? prop.name : null;
@@ -80,14 +117,14 @@ function getCalleeName(callee: unknown): string | null {
   return null;
 }
 
-function getRootObjectName(node: unknown): string | null {
+function getRootObjectName(node: AstFieldValue): string | null {
   if (!isAstNode(node)) {
     return null;
   }
   if (node.type === 'Identifier' && typeof node.name === 'string') {
     return node.name;
   }
-  if (node.type === 'MemberExpression') {
+  if (isMemberNode(node)) {
     return getRootObjectName(node.object);
   }
   return null;
@@ -96,26 +133,41 @@ function getRootObjectName(node: unknown): string | null {
 function containsNetworkOrAiCall(callbackNode: AstNode): boolean {
   let found = false;
   walkAst(callbackNode, (n) => {
-    if (found || n.type !== 'CallExpression') {
-      return;
+    if (!isCallNode(n)) {
+      return false;
     }
     const name = getCalleeName(n.callee);
     if (!name) {
-      return;
+      return false;
     }
     if (NETWORK_CALLEE_NAMES.has(name)) {
       found = true;
-      return;
+      return true;
     }
     const rootObj = name.split('.')[0] ?? '';
     if (AI_SDK_OBJECT_NAMES.has(rootObj)) {
       found = true;
+      return true;
     }
+    return false;
   });
   return found;
 }
 
-function extractDependencyNames(depsArrayNode: unknown): string[] {
+function isExplicitUndefinedDependencyArg(arg: AstFieldValue): boolean {
+  if (!isAstNode(arg)) {
+    return false;
+  }
+  if (arg.type === 'Identifier' && arg.name === 'undefined') {
+    return true;
+  }
+  if (arg.type === 'UnaryExpression' && arg.operator === 'void') {
+    return true;
+  }
+  return false;
+}
+
+function extractDependencyNames(depsArrayNode: AstFieldValue): string[] {
   if (!isAstNode(depsArrayNode) || depsArrayNode.type !== 'ArrayExpression') {
     return [];
   }
@@ -148,26 +200,27 @@ function findMutatedDependency(callbackNode: AstNode, deps: readonly string[]): 
 
   let mutated: string | null = null;
   walkAst(callbackNode, (n) => {
-    if (mutated) {
-      return;
-    }
-    if (n.type === 'CallExpression' && isAstNode(n.callee) && n.callee.type === 'Identifier') {
+    if (isCallNode(n) && isAstNode(n.callee) && n.callee.type === 'Identifier') {
       const calleeName = typeof n.callee.name === 'string' ? n.callee.name : '';
       const targetDep = setterToDep.get(calleeName);
       if (targetDep) {
         mutated = targetDep;
+        return true;
       }
     } else if (n.type === 'UpdateExpression' && isAstNode(n.argument)) {
       const argName = typeof n.argument.name === 'string' ? n.argument.name : '';
       if (depSet.has(argName)) {
         mutated = argName;
+        return true;
       }
     } else if (n.type === 'AssignmentExpression' && isAstNode(n.left)) {
       const leftName = typeof n.left.name === 'string' ? n.left.name : '';
       if (depSet.has(leftName)) {
         mutated = leftName;
+        return true;
       }
     }
+    return false;
   });
 
   return mutated;
@@ -175,7 +228,8 @@ function findMutatedDependency(callbackNode: AstNode, deps: readonly string[]): 
 
 /**
  * Detects network/AI SDK calls inside `useEffect` without a dependency array
- * or mutating one of their own dependencies (infinite cost loops).
+ * (or with an explicit `undefined` dependency argument) or mutating one of
+ * their own dependencies (infinite cost loops).
  */
 export function checkCostLoops({ filePath, content }: RadarRuleInput): DiagnosticFinding[] {
   if (!content.includes('useEffect')) {
@@ -188,7 +242,7 @@ export function checkCostLoops({ filePath, content }: RadarRuleInput): Diagnosti
       sourceType: 'module',
       plugins: ['typescript', 'jsx'],
       errorRecovery: true,
-    }) as unknown as AstNode;
+    }) as object as AstNode;
   } catch {
     return [];
   }
@@ -197,7 +251,7 @@ export function checkCostLoops({ filePath, content }: RadarRuleInput): Diagnosti
   const findings: DiagnosticFinding[] = [];
 
   walkAst(ast, (node) => {
-    if (node.type !== 'CallExpression') {
+    if (!isCallNode(node)) {
       return;
     }
 
@@ -219,7 +273,7 @@ export function checkCostLoops({ filePath, content }: RadarRuleInput): Diagnosti
     const range = toTextRange(node.loc);
     const snippetLine = lines[range.start.line]?.trim() ?? 'useEffect(...)';
 
-    if (args.length < 2) {
+    if (args.length < 2 || isExplicitUndefinedDependencyArg(args[1])) {
       findings.push({
         ruleId: 'cost-loops/missing-deps',
         severity: 'critical',

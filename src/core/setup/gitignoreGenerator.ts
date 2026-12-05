@@ -1,5 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { readFileIfExists } from '../fs/fsHelpers';
 import type { StackProfile } from '../stacks/stackRegistry';
 import { computeUpdatedGitignore } from './envGuard';
 
@@ -142,15 +143,8 @@ export async function writePolyglotGitignore(
   options?: GitignoreFetchOptions,
 ): Promise<WritePolyglotGitignoreResult> {
   const filePath = path.join(workspaceRoot, '.gitignore');
-  let existingContent: string | null = null;
-  let created = false;
-
-  try {
-    existingContent = await readFile(filePath, 'utf8');
-  } catch {
-    existingContent = null;
-    created = true;
-  }
+  const existingContent = await readFileIfExists(filePath);
+  const created = existingContent === null;
 
   const result = await buildPolyglotGitignore(stacks, existingContent, options);
   if (result.changed) {
