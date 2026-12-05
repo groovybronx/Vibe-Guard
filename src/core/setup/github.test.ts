@@ -71,6 +71,7 @@ describe('githubWorkflow', () => {
     expect(pnpmYaml).toContain('run: pnpm run test');
     expect(pnpmYaml).toContain('concurrency:');
     expect(pnpmYaml).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    expect(pnpmYaml).toMatch(/pull_request:\n\nconcurrency:/);
     expect(pnpmYaml).not.toContain('lint');
   });
 
@@ -132,6 +133,7 @@ describe('githubWorkflow', () => {
     expect(yaml).toContain('go test ./...');
     expect(yaml).toContain('vendor/bin/pint --test');
     expect(yaml).toContain('vendor/bin/phpunit');
+    expect(yaml).toMatch(/pull_request:\n\nconcurrency:/);
 
     expect(buildPolyglotGithubCiWorkflow([STACK_PROFILES.generic])).toBeNull();
   });

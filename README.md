@@ -115,18 +115,17 @@ npm run package
   - `plugin/dist/hook-runner.cjs` (Antigravity lifecycle hooks)
   - `plugin/dist/mcp-server.cjs` and the bundled MCP App Cockpit UI (`scripts/build-mcp-app.mjs`)
   - `dist/web-server.cjs` (local Web Cockpit preview server, runnable via `npm run dev` or `npm start`)
-- `npm run package` produces the `vibeguard-antigravity-*.vsix` IDE extension package.
+- `npm run package` locally builds the optional `vibeguard-antigravity-*.vsix` IDE extension package (not published on GitHub Releases).
 
 ### Antigravity Native Plugin (`plugin/`)
 
-After running `npm run build`, point Antigravity (IDE, 2.0, or `agy` CLI) to the `plugin/` directory (containing `plugin.json`, `hooks.json`, `mcp_config.json`, `rules/`, and `skills/`).
+1. Download and extract `vibeguard-plugin-*.zip` from the [**Releases**](../../releases) page (or run `npm run build` from source).
+2. Point Antigravity (IDE, 2.0, or `agy` CLI) to the extracted `plugin/` directory (containing `plugin.json`, `hooks.json`, `mcp_config.json`, `rules/`, `skills/`, and `dist/`).
 
-### IDE Extension (`.vsix`)
+### IDE Extension (`.vsix`, Local Build Only)
 
-1. Download the latest `vibeguard-*.vsix` from the [**Releases**](../../releases) page (or build it with `npm run package`).
-2. Open **Antigravity** or **VS Code**.
-3. Open the Command Palette (`Cmd+Shift+P` / `Ctrl+Shift+P`) and run **`Extensions: Install from VSIX...`**
-4. Select the `.vsix` file.
+1. Build the `.vsix` locally with `npm run package`.
+2. Open **Antigravity** or **VS Code**, open the Command Palette (`Cmd+Shift+P` / `Ctrl+Shift+P`), and run **`Extensions: Install from VSIX...`** to select the generated `.vsix` file.
 
 ---
 
