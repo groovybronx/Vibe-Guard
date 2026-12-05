@@ -2,7 +2,7 @@
   "name": "vibeguard-antigravity",
   "displayName": "VibeGuard",
   "description": "%extension.description%",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "publisher": "groovybronx",
   "license": "MIT",
   "repository": {
