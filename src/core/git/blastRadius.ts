@@ -57,7 +57,9 @@ export function isIgnoredPath(filePath: string): boolean {
  * Converts a glob pattern (supporting `**`, `*`, `?`) into a RegExp.
  */
 export function globToRegExp(glob: string): RegExp {
-  const normalizedGlob = normalizePath(glob);
+  const normalizedGlob = normalizePath(glob)
+    .replace(/(?:\*\*\/){2,}/g, '**/')
+    .replace(/\*{3,}/g, '**');
   let regexStr = '^';
   let i = 0;
 
@@ -97,6 +99,18 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(regexStr);
 }
 
+function matchesCompiledPatterns(normalizedPath: string, compiled: readonly RegExp[]): boolean {
+  if (normalizedPath.length === 0) {
+    return false;
+  }
+  for (const regex of compiled) {
+    if (regex.test(normalizedPath)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Checks whether a file path matches any configured sensitive glob pattern.
  */
@@ -115,7 +129,7 @@ export function matchesSensitivePath(filePath: string, patterns: readonly string
 }
 
 /**
- * Parses `git diff --numstat` output into structured entries.
+ * Parses `git diff --numstat` (both NUL-delimited `-z` and newline-delimited) into structured entries.
  * Binary files (`-\t-\t<path>`) are recorded with 0 added/deleted lines.
  */
 export function parseNumstat(numstatOutput: string): DiffStatEntry[] {
@@ -124,6 +138,35 @@ export function parseNumstat(numstatOutput: string): DiffStatEntry[] {
   }
 
   const entries: DiffStatEntry[] = [];
+  if (numstatOutput.includes('\0')) {
+    const tokens = numstatOutput.split('\0');
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (!token || token.length === 0) {
+        continue;
+      }
+      const parts = token.split('\t');
+      if (parts.length < 3) {
+        continue;
+      }
+      const [addedStr, deletedStr, ...pathParts] = parts;
+      let rawPath = pathParts.join('\t');
+      // In `-z` mode, renames/copies emit `added\tdeleted\t\0oldPath\0newPath\0`
+      if (rawPath.length === 0 && i + 2 < tokens.length) {
+        rawPath = tokens[i + 2] ?? '';
+        i += 2;
+      }
+      const filePath = normalizePath(rawPath);
+      if (filePath.length === 0) {
+        continue;
+      }
+      const added = addedStr === '-' ? 0 : Number.parseInt(addedStr, 10) || 0;
+      const deleted = deletedStr === '-' ? 0 : Number.parseInt(deletedStr, 10) || 0;
+      entries.push({ filePath, added, deleted });
+    }
+    return entries;
+  }
+
   for (const line of numstatOutput.split(/\r?\n/)) {
     if (line.trim().length === 0) {
       continue;
@@ -175,6 +218,7 @@ export function evaluateBlastRadius(
 ): BlastRadiusReport {
   const seenFiles = new Set<string>();
   const sensitiveSet = new Set<string>();
+  const compiledSensitivePatterns = config.sensitivePaths.map((pattern) => globToRegExp(pattern));
   let addedLines = 0;
   let deletedLines = 0;
 
@@ -186,7 +230,7 @@ export function evaluateBlastRadius(
     seenFiles.add(normalized);
     addedLines += entry.added;
     deletedLines += entry.deleted;
-    if (matchesSensitivePath(normalized, config.sensitivePaths)) {
+    if (matchesCompiledPatterns(normalized, compiledSensitivePatterns)) {
       sensitiveSet.add(normalized);
     }
   }
@@ -197,7 +241,7 @@ export function evaluateBlastRadius(
       continue;
     }
     seenFiles.add(normalized);
-    if (matchesSensitivePath(normalized, config.sensitivePaths)) {
+    if (matchesCompiledPatterns(normalized, compiledSensitivePatterns)) {
       sensitiveSet.add(normalized);
     }
   }

@@ -31,16 +31,16 @@
 
 ### Scoped Tasks
 
-- [ ] **1.1 Fix `SnapshotManager.createSnapshot` in-flight race & label preservation** (`src/core/git/snapshotManager.ts`)
+- [x] **1.1 Fix `SnapshotManager.createSnapshot` in-flight race & label preservation** (`src/core/git/snapshotManager.ts`)
   - Scope: `SnapshotManager.createSnapshot` (lines 31-41), `pruneAutoSnapshots` (lines 143-145), `getImpactedFiles` & `rollbackToSnapshot` (lines 165, 201).
   - Change: Serialize concurrent calls via a mutex queue (or track requested `label` so `'pre-rollback-backup'` / `'manual'` never coalesce into an in-flight `'auto'` promise); change `snap.message.includes('vibeguard:auto:')` to `.startsWith('vibeguard:auto:')`; validate `ref.startsWith('refs/vibeguard/snapshots/')` before passing to `git diff` / `git checkout`.
-- [ ] **1.2 Capture untracked files in `SnapshotManager.createSnapshotInternal` & surface errors** (`src/core/git/snapshotManager.ts`, `src/core/git/gitClient.ts`)
+- [x] **1.2 Capture untracked files in `SnapshotManager.createSnapshotInternal` & surface errors** (`src/core/git/snapshotManager.ts`, `src/core/git/gitClient.ts`)
   - Scope: `createSnapshotInternal` (lines 54-82) and `GitClient` helper for temporary `GIT_INDEX_FILE` / `git stash create --include-untracked` or `write-tree` snapshot.
   - Change: Ensure untracked dirty files are included in the snapshot tree so `filesCount` matches actual snapshotted content and `pre-rollback-backup` is created even when only untracked files exist. Distinguish clean working tree from Git execution errors (`throw` / structured error instead of returning `null`).
-- [ ] **1.3 Use NUL-delimited (`-z`) Git parsing & explicit error propagation in `GitClient` & `BlastRadius`** (`src/core/git/gitClient.ts`, `src/core/git/blastRadius.ts`)
+- [x] **1.3 Use NUL-delimited (`-z`) Git parsing & explicit error propagation in `GitClient` & `BlastRadius`** (`src/core/git/gitClient.ts`, `src/core/git/blastRadius.ts`)
   - Scope: `GitClient.getNumstatDiff`, `getDirtyFiles`, `getUntrackedFiles`, `initRepository`, `addRemoteAndPush` (`src/core/git/gitClient.ts:120, 163-269`); `parseNumstat`, `globToRegExp`, `matchesSensitivePath` (`src/core/git/blastRadius.ts:59-145`).
   - Change: Switch `status --porcelain=v1 -z`, `ls-files -z`, and `diff --numstat -z` to NUL-delimited parsing; add `--` before branch/remote args; collapse consecutive `**` in `globToRegExp` and precompile sensitive path regexes once per `evaluateBlastRadius` call (fixing ReDoS risk); propagate or explicitly type Git command failures instead of silent `''`/`[]`/`null`.
-- [ ] **1.4 Add regression tests** (`src/core/git/snapshotManager.test.ts`, `src/core/git/blastRadius.test.ts`)
+- [x] **1.4 Add regression tests** (`src/core/git/snapshotManager.test.ts`, `src/core/git/blastRadius.test.ts`)
   - Scope: Concurrent `'auto'` + `'pre-rollback-backup'` calls, untracked-only snapshot + rollback, filenames with spaces/non-ASCII, consecutive `**/**` glob performance.
 
 ---

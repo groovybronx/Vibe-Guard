@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { access, writeFile } from 'node:fs/promises';
+import { access, rm, writeFile } from 'node:fs/promises';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -45,12 +46,16 @@ export class GitClient {
   /**
    * Executes a git subcommand safely and returns a structured result.
    */
-  public async run(args: readonly string[]): Promise<GitCommandResult> {
+  public async run(
+    args: readonly string[],
+    envOverrides?: Readonly<Record<string, string | undefined>>,
+  ): Promise<GitCommandResult> {
     try {
       const { stdout, stderr } = await execFileAsync('git', [...args], {
         cwd: this.workspaceRoot,
         timeout: GIT_TIMEOUT_MS,
         maxBuffer: GIT_MAX_BUFFER_BYTES,
+        env: envOverrides ? { ...process.env, ...envOverrides } : undefined,
       });
       return { ok: true, stdout, stderr };
     } catch (error: unknown) {
@@ -154,27 +159,30 @@ export class GitClient {
   }
 
   /**
-   * Returns `git diff HEAD --numstat` (or `git diff --numstat` when no HEAD exists yet).
+   * Returns NUL-delimited `git diff HEAD --numstat -z` (or `git diff --numstat -z` when no HEAD exists yet).
    */
   public async getNumstatDiff(): Promise<string> {
     const hasHead = await this.hasCommits();
-    const args = hasHead ? ['diff', 'HEAD', '--numstat'] : ['diff', '--numstat'];
+    const args = hasHead ? ['diff', 'HEAD', '--numstat', '-z'] : ['diff', '--numstat', '-z'];
     const result = await this.run(args);
-    return result.ok ? result.stdout : '';
+    if (!result.ok) {
+      throw new Error(result.stderr || result.errorMessage || 'git diff --numstat failed');
+    }
+    return result.stdout;
   }
 
   /**
    * Returns untracked, non-ignored file paths relative to `workspaceRoot`.
    */
   public async getUntrackedFiles(): Promise<string[]> {
-    const result = await this.run(['ls-files', '--others', '--exclude-standard']);
-    if (!result.ok || result.stdout.trim().length === 0) {
+    const result = await this.run(['ls-files', '--others', '--exclude-standard', '-z']);
+    if (!result.ok) {
+      throw new Error(result.stderr || result.errorMessage || 'git ls-files failed');
+    }
+    if (result.stdout.length === 0) {
       return [];
     }
-    return result.stdout
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
+    return result.stdout.split('\0').filter((entry) => entry.length > 0);
   }
 
   /**
@@ -215,26 +223,105 @@ export class GitClient {
   public async addRemoteAndPush(remoteUrl: string, branch = 'main'): Promise<GitCommandResult> {
     const hasOrigin = await this.hasRemoteOrigin();
     if (!hasOrigin) {
-      const addResult = await this.run(['remote', 'add', 'origin', remoteUrl]);
+      const addResult = await this.run(['remote', 'add', '--', 'origin', remoteUrl]);
       if (!addResult.ok) {
         return addResult;
       }
     }
-    return this.run(['push', '-u', 'origin', branch]);
+    return this.run(['push', '-u', 'origin', '--', branch]);
   }
 
   /**
-   * Returns modified/untracked file paths from `git status --porcelain`.
+   * Returns modified/untracked file paths from `git status --porcelain=v1 -z -uall`.
    */
   public async getDirtyFiles(): Promise<string[]> {
-    const result = await this.run(['status', '--porcelain=v1', '-uall']);
-    if (!result.ok || result.stdout.trim().length === 0) {
+    const result = await this.run(['status', '--porcelain=v1', '-z', '-uall']);
+    if (!result.ok) {
+      throw new Error(result.stderr || result.errorMessage || 'git status failed');
+    }
+    if (result.stdout.length === 0) {
       return [];
     }
-    return result.stdout
-      .split(/\r?\n/)
-      .filter((line) => line.length > 3)
-      .map((line) => line.slice(3).trim());
+
+    const tokens = result.stdout.split('\0');
+    const files: string[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (!token || token.length <= 3) {
+        continue;
+      }
+      const xy = token.slice(0, 2);
+      files.push(token.slice(3));
+      // Porcelain v1 -z emits two NUL-terminated paths for renames/copies: new\0old\0
+      if (xy[0] === 'R' || xy[0] === 'C' || xy[1] === 'R' || xy[1] === 'C') {
+        i += 1;
+      }
+    }
+    return files;
+  }
+
+  /**
+   * Creates an isolated commit object capturing the full working tree (tracked + untracked,
+   * excluding ignored files) using a temporary `GIT_INDEX_FILE`.
+   * Returns `null` when the working tree matches `HEAD^{tree}` cleanly.
+   */
+  public async createWorkingTreeSnapshotCommit(message: string): Promise<string | null> {
+    const tempIndexPath = path.join(
+      os.tmpdir(),
+      `vibeguard-idx-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    );
+    const env = { GIT_INDEX_FILE: tempIndexPath };
+
+    try {
+      const readTreeResult = await this.run(['read-tree', 'HEAD'], env);
+      if (!readTreeResult.ok) {
+        throw new Error(
+          readTreeResult.stderr || readTreeResult.errorMessage || 'git read-tree failed',
+        );
+      }
+
+      const addResult = await this.run(['add', '-A'], env);
+      if (!addResult.ok) {
+        throw new Error(addResult.stderr || addResult.errorMessage || 'git add -A failed');
+      }
+
+      const writeTreeResult = await this.run(['write-tree'], env);
+      if (!writeTreeResult.ok) {
+        throw new Error(
+          writeTreeResult.stderr || writeTreeResult.errorMessage || 'git write-tree failed',
+        );
+      }
+      const treeSha = writeTreeResult.stdout.trim();
+
+      const headTreeResult = await this.run(['rev-parse', 'HEAD^{tree}']);
+      if (!headTreeResult.ok) {
+        throw new Error(
+          headTreeResult.stderr ||
+            headTreeResult.errorMessage ||
+            'git rev-parse HEAD^{tree} failed',
+        );
+      }
+      if (treeSha === headTreeResult.stdout.trim()) {
+        return null;
+      }
+
+      const commitTreeResult = await this.run([
+        'commit-tree',
+        treeSha,
+        '-p',
+        'HEAD',
+        '-m',
+        message,
+      ]);
+      if (!commitTreeResult.ok) {
+        throw new Error(
+          commitTreeResult.stderr || commitTreeResult.errorMessage || 'git commit-tree failed',
+        );
+      }
+      return commitTreeResult.stdout.trim();
+    } finally {
+      await rm(tempIndexPath, { force: true });
+    }
   }
 
   /**

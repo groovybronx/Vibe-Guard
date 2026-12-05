@@ -114,4 +114,55 @@ describe('SnapshotManager', () => {
       rmSync(nonGitDir, { recursive: true, force: true });
     }
   });
+
+  it('serializes concurrent createSnapshot calls without overwriting distinct labels', async () => {
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const version = 2;\n', 'utf8');
+
+    const [autoSnap, backupSnap] = await Promise.all([
+      manager.createSnapshot('auto'),
+      manager.createSnapshot('pre-rollback-backup'),
+    ]);
+
+    expect(autoSnap).not.toBeNull();
+    expect(backupSnap).not.toBeNull();
+    expect(autoSnap?.message.startsWith('vibeguard:auto:')).toBe(true);
+    expect(backupSnap?.message.startsWith('vibeguard:pre-rollback-backup:')).toBe(true);
+    expect(autoSnap?.ref).not.toBe(backupSnap?.ref);
+  });
+
+  it('captures untracked-only changes in snapshots and pre-rollback backups', async () => {
+    writeFileSync(path.join(tempDir, 'untracked.ts'), 'export const fresh = true;\n', 'utf8');
+
+    const snap = await manager.createSnapshot('manual');
+    expect(snap).not.toBeNull();
+    expect(snap?.filesCount).toBe(1);
+
+    writeFileSync(path.join(tempDir, 'untracked.ts'), 'export const fresh = false;\n', 'utf8');
+    const rollback = await manager.rollbackToSnapshot(snap!.ref);
+    expect(rollback.restored).toBe(true);
+    expect(rollback.backupSnapshot).not.toBeNull();
+    expect(readFileSync(path.join(tempDir, 'untracked.ts'), 'utf8')).toBe(
+      'export const fresh = true;\n',
+    );
+  });
+
+  it('handles filenames with spaces and non-ASCII characters via -z git output', async () => {
+    const specialName = 'mon fichier éàü.ts';
+    writeFileSync(path.join(tempDir, specialName), 'export const ok = true;\n', 'utf8');
+
+    const dirty = await git.getDirtyFiles();
+    const untracked = await git.getUntrackedFiles();
+    expect(dirty).toContain(specialName);
+    expect(untracked).toContain(specialName);
+
+    const snap = await manager.createSnapshot('manual');
+    expect(snap).not.toBeNull();
+    const impacted = await manager.getImpactedFiles(snap!.ref);
+    expect(impacted).toContain(specialName);
+  });
+
+  it('rejects snapshot refs outside refs/vibeguard/snapshots/', async () => {
+    await expect(manager.getImpactedFiles('HEAD')).rejects.toThrow('Invalid snapshot ref');
+    await expect(manager.rollbackToSnapshot('main')).rejects.toThrow('Invalid snapshot ref');
+  });
 });

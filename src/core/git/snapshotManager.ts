@@ -17,27 +17,26 @@ export interface RollbackResult {
  */
 export class SnapshotManager {
   private readonly git: GitClient;
-  private inFlightSnapshot: Promise<SnapshotMeta | null> | null = null;
+  private snapshotQueue: Promise<unknown> = Promise.resolve();
 
   public constructor(git: GitClient) {
     this.git = git;
   }
 
   /**
-   * Creates an isolated snapshot of the current working tree using `git stash create`
+   * Creates an isolated snapshot of the current working tree (tracked + untracked files)
    * and stores it under `refs/vibeguard/snapshots/<timestamp>`.
-   * Serializes concurrent calls and returns `null` if the repository has no commits or is clean.
+   * Serializes concurrent calls sequentially so every requested label is preserved,
+   * and returns `null` if the repository has no commits or is clean.
    */
   public async createSnapshot(label = 'manual'): Promise<SnapshotMeta | null> {
-    if (this.inFlightSnapshot) {
-      return this.inFlightSnapshot;
-    }
-
-    const task = this.createSnapshotInternal(label).finally(() => {
-      this.inFlightSnapshot = null;
-    });
-    this.inFlightSnapshot = task;
-    return task;
+    const runTask = (): Promise<SnapshotMeta | null> => this.createSnapshotInternal(label);
+    const queued = this.snapshotQueue.then(runTask, runTask);
+    this.snapshotQueue = queued.then(
+      () => undefined,
+      () => undefined,
+    );
+    return queued;
   }
 
   private async createSnapshotInternal(label: string): Promise<SnapshotMeta | null> {
@@ -55,14 +54,8 @@ export class SnapshotManager {
     const now = Date.now();
     const message = `vibeguard:${label}:${new Date(now).toISOString()}`;
 
-    const stashResult = await this.git.run(['stash', 'create', message]);
-    if (!stashResult.ok) {
-      return null;
-    }
-
-    const sha = stashResult.stdout.trim();
-    if (sha.length === 0) {
-      // Working tree has no tracked changes to stash
+    const sha = await this.git.createWorkingTreeSnapshotCommit(message);
+    if (!sha) {
       return null;
     }
 
@@ -70,7 +63,9 @@ export class SnapshotManager {
     const ref = `${SNAPSHOT_REF_PREFIX}/${id}`;
     const updateRefResult = await this.git.run(['update-ref', ref, sha]);
     if (!updateRefResult.ok) {
-      return null;
+      throw new Error(
+        updateRefResult.stderr || updateRefResult.errorMessage || 'git update-ref failed',
+      );
     }
 
     return {
@@ -141,7 +136,7 @@ export class SnapshotManager {
     const keepCount = Math.max(0, maxRetained);
     const snapshots = await this.listSnapshots();
     const autoSnapshots = snapshots.filter((snap) =>
-      snap.message.includes(AUTO_SNAPSHOT_MESSAGE_PREFIX),
+      snap.message.startsWith(AUTO_SNAPSHOT_MESSAGE_PREFIX),
     );
 
     if (autoSnapshots.length <= keepCount) {
@@ -158,18 +153,24 @@ export class SnapshotManager {
     return removed;
   }
 
+  private assertValidSnapshotRef(ref: string): void {
+    if (!ref.startsWith(`${SNAPSHOT_REF_PREFIX}/`)) {
+      throw new Error(`Invalid snapshot ref: ${ref}`);
+    }
+  }
+
   /**
    * Returns the list of files that differ between the current working tree and the target snapshot.
    */
   public async getImpactedFiles(ref: string): Promise<string[]> {
-    const diffResult = await this.git.run(['diff', '--name-only', ref]);
+    this.assertValidSnapshotRef(ref);
+    const diffResult = await this.git.run(['diff', '--name-only', '-z', ref]);
     const files = new Set<string>();
 
-    if (diffResult.ok && diffResult.stdout.trim().length > 0) {
-      for (const line of diffResult.stdout.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (trimmed.length > 0) {
-          files.add(trimmed);
+    if (diffResult.ok && diffResult.stdout.length > 0) {
+      for (const entry of diffResult.stdout.split('\0')) {
+        if (entry.length > 0) {
+          files.add(entry);
         }
       }
     }
@@ -187,6 +188,7 @@ export class SnapshotManager {
    * Always creates a safety backup snapshot first so no work is permanently lost.
    */
   public async rollbackToSnapshot(ref: string): Promise<RollbackResult> {
+    this.assertValidSnapshotRef(ref);
     const isRepo = await this.git.isRepository();
     if (!isRepo) {
       return {

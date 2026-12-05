@@ -82,6 +82,32 @@ describe('parseNumstat', () => {
       { filePath: 'src/old.ts', added: 0, deleted: 30 },
     ]);
   });
+
+  it('parses NUL-delimited (-z) numstat output including renames and non-ASCII spaces', () => {
+    const raw = [
+      '3\t1\tsrc/mon fichier éà.ts',
+      '5\t2\t',
+      'src/old name.ts',
+      'src/new name.ts',
+      '',
+    ].join('\0');
+    expect(parseNumstat(raw)).toEqual([
+      { filePath: 'src/mon fichier éà.ts', added: 3, deleted: 1 },
+      { filePath: 'src/new name.ts', added: 5, deleted: 2 },
+    ]);
+  });
+});
+
+describe('globToRegExp ReDoS protection', () => {
+  it('collapses consecutive ** segments and evaluates long non-matching paths fast', () => {
+    const start = performance.now();
+    const matched = matchesSensitivePath('a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/file.ts', [
+      '**/**/**/**/**/secret/*.ts',
+    ]);
+    const elapsedMs = performance.now() - start;
+    expect(matched).toBe(false);
+    expect(elapsedMs).toBeLessThan(50);
+  });
 });
 
 describe('evaluateBlastRadius', () => {
