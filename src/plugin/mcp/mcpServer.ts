@@ -298,22 +298,29 @@ export function createVibeGuardMcpServer(options?: {
         };
       }
 
-      if (trustedRoots.length > 0) {
-        let isAuthorized = false;
-        for (const root of trustedRoots) {
-          if (await isPathWithinDirectory(resolvedReq, root)) {
-            isAuthorized = true;
-            break;
-          }
+      if (trustedRoots.length === 0) {
+        return {
+          workspaceRoot: null,
+          availableWorkspaces,
+          rejectionReason:
+            'No authorized MCP roots or registered workspaces; cannot accept workspacePath.',
+        };
+      }
+
+      let isAuthorized = false;
+      for (const root of trustedRoots) {
+        if (await isPathWithinDirectory(resolvedReq, root)) {
+          isAuthorized = true;
+          break;
         }
-        if (!isAuthorized) {
-          return {
-            workspaceRoot: null,
-            availableWorkspaces,
-            rejectionReason:
-              'Requested workspacePath is outside authorized MCP roots and registered workspaces.',
-          };
-        }
+      }
+      if (!isAuthorized) {
+        return {
+          workspaceRoot: null,
+          availableWorkspaces,
+          rejectionReason:
+            'Requested workspacePath is outside authorized MCP roots and registered workspaces.',
+        };
       }
 
       selected = resolvedReq;

@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fileExists, readFileIfExists, stripJsonc } from './fsHelpers';
+import { fileExists, readFileIfExists, stripJsonc, withFileLock } from './fsHelpers';
 
 describe('fsHelpers', () => {
   it('checks file existence and reads files while returning null only on ENOENT', async () => {
@@ -47,5 +47,59 @@ describe('fsHelpers', () => {
     expect(parsed.url).toBe('https://example.com//not-a-comment/*still-string*/');
     expect(parsed.items).toEqual([1, 2, 3]);
     expect(parsed.enabled).toBe(true);
+  });
+
+  it('serializes overlapping withFileLock calls across staleMs and times out cleanly', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-fs-lock-'));
+    try {
+      const targetPath = path.join(tmpDir, 'state.json');
+      const events: string[] = [];
+
+      const first = withFileLock(
+        targetPath,
+        async () => {
+          events.push('first:start');
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          events.push('first:end');
+          return 'one';
+        },
+        { staleMs: 25, retryDelayMs: 10, maxRetries: 20 },
+      );
+
+      await new Promise((resolve) => setTimeout(resolve, 5));
+
+      const second = withFileLock(
+        targetPath,
+        async () => {
+          events.push('second:start');
+          events.push('second:end');
+          return 'two';
+        },
+        { staleMs: 25, retryDelayMs: 10, maxRetries: 20 },
+      );
+
+      await expect(Promise.all([first, second])).resolves.toEqual(['one', 'two']);
+      expect(events).toEqual(['first:start', 'first:end', 'second:start', 'second:end']);
+
+      // Timeout case: holder never finishes within contender's retry budget
+      const holder = withFileLock(
+        targetPath,
+        async () => {
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        },
+        { staleMs: 500, retryDelayMs: 5, maxRetries: 2 },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await expect(
+        withFileLock(targetPath, async () => 'never', {
+          staleMs: 500,
+          retryDelayMs: 5,
+          maxRetries: 2,
+        }),
+      ).rejects.toThrow(/Timed out waiting for file lock/);
+      await holder;
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

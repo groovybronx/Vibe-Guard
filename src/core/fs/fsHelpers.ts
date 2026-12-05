@@ -93,12 +93,18 @@ export async function withFileLock<T>(
 
   await mkdir(path.dirname(targetPath), { recursive: true });
 
+  const ownerToken = randomBytes(16).toString('hex');
   let lockHandle: Awaited<ReturnType<typeof open>> | null = null;
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     try {
       lockHandle = await open(lockPath, 'wx');
+      await lockHandle.writeFile(ownerToken, 'utf8');
       break;
     } catch (error) {
+      if (lockHandle) {
+        await lockHandle.close().catch(() => undefined);
+        lockHandle = null;
+      }
       const code = (error as NodeFsError).code;
       if (code !== 'EEXIST') {
         throw error;
@@ -108,10 +114,12 @@ export async function withFileLock<T>(
         const info = await stat(lockPath);
         if (Date.now() - info.mtimeMs > staleMs) {
           await unlink(lockPath).catch(() => undefined);
-          continue;
+          if (attempt < maxRetries) {
+            continue;
+          }
         }
       } catch (statError) {
-        if (isEnoentError(statError as Error)) {
+        if (isEnoentError(statError as Error) && attempt < maxRetries) {
           continue;
         }
       }
@@ -123,13 +131,25 @@ export async function withFileLock<T>(
     }
   }
 
+  if (!lockHandle) {
+    throw new Error(`Timed out waiting for file lock: ${lockPath}`);
+  }
+
+  // Keep the lock mtime fresh while the holder is actively running
+  const heartbeatMs = Math.max(10, Math.floor(staleMs / 2));
+  const heartbeat = setInterval(() => {
+    void lockHandle?.utimes(new Date(), new Date()).catch(() => undefined);
+  }, heartbeatMs);
+
   try {
     return await operation();
   } finally {
-    if (lockHandle) {
-      await lockHandle.close().catch(() => undefined);
+    clearInterval(heartbeat);
+    await lockHandle.close().catch(() => undefined);
+    const currentOwner = await readFile(lockPath, 'utf8').catch(() => null);
+    if (currentOwner === ownerToken) {
+      await unlink(lockPath).catch(() => undefined);
     }
-    await unlink(lockPath).catch(() => undefined);
   }
 }
 

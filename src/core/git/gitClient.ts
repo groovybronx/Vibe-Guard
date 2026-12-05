@@ -248,10 +248,9 @@ export class GitClient {
     const args = hasHead ? ['diff', 'HEAD', '--numstat', '-z'] : ['diff', '--numstat', '-z'];
     const result = await this.run(args);
     if (!result.ok) {
-      process.stderr.write(
-        `[VibeGuard Git] diff --numstat failed: ${result.stderr || result.errorMessage || 'unknown error'}\n`,
+      throw new Error(
+        `[VibeGuard Git] diff --numstat failed: ${result.stderr || result.errorMessage || 'unknown error'}`,
       );
-      return '';
     }
     return result.stdout;
   }
@@ -262,10 +261,9 @@ export class GitClient {
   public async getUntrackedFiles(): Promise<string[]> {
     const result = await this.run(['ls-files', '--others', '--exclude-standard', '-z']);
     if (!result.ok) {
-      process.stderr.write(
-        `[VibeGuard Git] ls-files failed: ${result.stderr || result.errorMessage || 'unknown error'}\n`,
+      throw new Error(
+        `[VibeGuard Git] ls-files failed: ${result.stderr || result.errorMessage || 'unknown error'}`,
       );
-      return [];
     }
     return parseNullDelimitedPaths(result.stdout);
   }
@@ -341,10 +339,9 @@ export class GitClient {
   public async getDirtyFiles(): Promise<string[]> {
     const result = await this.run(['status', '--porcelain=v1', '-uall', '-z']);
     if (!result.ok) {
-      process.stderr.write(
-        `[VibeGuard Git] status failed: ${result.stderr || result.errorMessage || 'unknown error'}\n`,
+      throw new Error(
+        `[VibeGuard Git] status failed: ${result.stderr || result.errorMessage || 'unknown error'}`,
       );
-      return [];
     }
     return parsePorcelainStatusZ(result.stdout);
   }

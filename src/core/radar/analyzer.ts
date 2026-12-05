@@ -59,7 +59,15 @@ export async function analyzeDocument(
     } catch (error) {
       const normalized = error instanceof Error ? error : new Error(String(error));
       if (options?.onRuleError) {
-        options.onRuleError({ filePath, error: normalized });
+        try {
+          options.onRuleError({ filePath, error: normalized });
+        } catch (callbackError) {
+          const cbMsg =
+            callbackError instanceof Error ? callbackError.message : String(callbackError);
+          process.stderr.write(
+            `[VibeGuard Radar] onRuleError callback failed on ${filePath}: ${cbMsg} (original: ${normalized.message})\n`,
+          );
+        }
       } else {
         process.stderr.write(
           `[VibeGuard Radar] Rule failed on ${filePath}: ${normalized.message}\n`,

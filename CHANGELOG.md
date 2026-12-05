@@ -7,44 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.13.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.12.0...vibeguard-antigravity-v0.13.0) (2026-12-04)
 
-
 ### Features
 
-* **plugin:** implement Jalon 7 doc standards, polyglot AGENTS.md, git-flow & security-review skills ([#8](https://github.com/groovybronx/Vibe-Guard/issues/8)) ([3eaf36a](https://github.com/groovybronx/Vibe-Guard/commit/3eaf36af873c91261da9cdf3f412135ed0fedc52))
+- **plugin:** implement Jalon 7 doc standards, polyglot AGENTS.md, git-flow & security-review skills ([#8](https://github.com/groovybronx/Vibe-Guard/issues/8)) ([3eaf36a](https://github.com/groovybronx/Vibe-Guard/commit/3eaf36af873c91261da9cdf3f412135ed0fedc52))
 
 ## [0.12.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.11.1...vibeguard-antigravity-v0.12.0) (2026-12-03)
 
 ### Features
 
-* **setup:** refactor Setup Guard into accordions and remove Pre-flight view ([#6](https://github.com/groovybronx/Vibe-Guard/issues/6)) ([117ebf9](https://github.com/groovybronx/Vibe-Guard/commit/117ebf98412e0f0f13b11c15416548cdc9c4627d))
+- **setup:** refactor Setup Guard into accordions and remove Pre-flight view ([#6](https://github.com/groovybronx/Vibe-Guard/issues/6)) ([117ebf9](https://github.com/groovybronx/Vibe-Guard/commit/117ebf98412e0f0f13b11c15416548cdc9c4627d))
 
 ## [0.11.1](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.11.0...vibeguard-antigravity-v0.11.1) (2026-12-03)
 
 ### Bug Fixes
 
-* resolve PRD progress bar CSP, 100% completion state, and GH007 push recovery ([#4](https://github.com/groovybronx/Vibe-Guard/issues/4)) ([f9fc402](https://github.com/groovybronx/Vibe-Guard/commit/f9fc4029dc149a024e44582f184cb32c222bcfab))
+- resolve PRD progress bar CSP, 100% completion state, and GH007 push recovery ([#4](https://github.com/groovybronx/Vibe-Guard/issues/4)) ([f9fc402](https://github.com/groovybronx/Vibe-Guard/commit/f9fc4029dc149a024e44582f184cb32c222bcfab))
 
 ## [0.11.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.10.0...vibeguard-antigravity-v0.11.0) (2026-12-03)
 
 ### Features
 
-* release VibeGuard v2 (MCP App Cockpit & Antigravity Plugin) ([9184020](https://github.com/groovybronx/Vibe-Guard/commit/918402069ffefd446ca3a4c81b81e6b16c65ff40))
+- release VibeGuard v2 (MCP App Cockpit & Antigravity Plugin) ([9184020](https://github.com/groovybronx/Vibe-Guard/commit/918402069ffefd446ca3a4c81b81e6b16c65ff40))
 
 ## [0.10.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.9.0...vibeguard-antigravity-v0.10.0) (2026-12-03)
 
 ### Features
 
-* add release-please workflow and configuration ([ad6846c](https://github.com/groovybronx/Vibe-Guard/commit/ad6846cd45b1cb45d21514fa5859b5490c200a1f))
-* session 2 git safety net & blast radius ([fc46ed1](https://github.com/groovybronx/Vibe-Guard/commit/fc46ed1f0da20ba35ce0d586f43802d91cbbc549))
-* session 3 radar engine & quick fix ([93bca74](https://github.com/groovybronx/Vibe-Guard/commit/93bca742a9a450aeb2755c07bfde0bb0678ee5b1))
-* session 4 cockpit treeview, preflight checklist & vsix packaging ([30ea226](https://github.com/groovybronx/Vibe-Guard/commit/30ea2264336d9ef6bd2099b304f1d78ef9681782))
-* v0.9.0 release & changelog guard (release-please + conventional commits) ([4fec235](https://github.com/groovybronx/Vibe-Guard/commit/4fec2356760ef4a5da2640561f8cbcad5bd2abad))
-* v1.1 internationalization (EN/FR) ([ba9fc06](https://github.com/groovybronx/Vibe-Guard/commit/ba9fc06f163cce2d299bc4342750908786879335))
-* v1.2 setup guard (env protection & debug launch generator) ([17193ba](https://github.com/groovybronx/Vibe-Guard/commit/17193ba0ee96e287fa0fdf02bb10366b919d687e))
-* v1.3 github guard (repo init, secret guard & ci generator) ([7856394](https://github.com/groovybronx/Vibe-Guard/commit/7856394f8639e13c5cf7c6cc9dcbf9e4b7c867b1))
-* v2.0 surgical debug packager ([98fda65](https://github.com/groovybronx/Vibe-Guard/commit/98fda65ba719aa62e4c37f1347e3a06c6b4a47ed))
-* v2.1 living architecture map (3-view webview, panel & cycle detection) ([baa4efe](https://github.com/groovybronx/Vibe-Guard/commit/baa4efea6bbf40ff341f2d95bbaaa252a8691a7a))
-* v2.2 automatic AGENTS.md sync from recurring rules ([f4dbb9a](https://github.com/groovybronx/Vibe-Guard/commit/f4dbb9ad14fc6dadbe7f6609bdcc6b26c0d908c9))
-* v2.3 modular cockpit dashboard, settings shortcut & refreshed README ([d72b55c](https://github.com/groovybronx/Vibe-Guard/commit/d72b55c86810018dcadcc28e62838656c0bde763))
+- add release-please workflow and configuration ([ad6846c](https://github.com/groovybronx/Vibe-Guard/commit/ad6846cd45b1cb45d21514fa5859b5490c200a1f))
+- session 2 git safety net & blast radius ([fc46ed1](https://github.com/groovybronx/Vibe-Guard/commit/fc46ed1f0da20ba35ce0d586f43802d91cbbc549))
+- session 3 radar engine & quick fix ([93bca74](https://github.com/groovybronx/Vibe-Guard/commit/93bca742a9a450aeb2755c07bfde0bb0678ee5b1))
+- session 4 cockpit treeview, preflight checklist & vsix packaging ([30ea226](https://github.com/groovybronx/Vibe-Guard/commit/30ea2264336d9ef6bd2099b304f1d78ef9681782))
+- v0.9.0 release & changelog guard (release-please + conventional commits) ([4fec235](https://github.com/groovybronx/Vibe-Guard/commit/4fec2356760ef4a5da2640561f8cbcad5bd2abad))
+- v1.1 internationalization (EN/FR) ([ba9fc06](https://github.com/groovybronx/Vibe-Guard/commit/ba9fc06f163cce2d299bc4342750908786879335))
+- v1.2 setup guard (env protection & debug launch generator) ([17193ba](https://github.com/groovybronx/Vibe-Guard/commit/17193ba0ee96e287fa0fdf02bb10366b919d687e))
+- v1.3 github guard (repo init, secret guard & ci generator) ([7856394](https://github.com/groovybronx/Vibe-Guard/commit/7856394f8639e13c5cf7c6cc9dcbf9e4b7c867b1))
+- v2.0 surgical debug packager ([98fda65](https://github.com/groovybronx/Vibe-Guard/commit/98fda65ba719aa62e4c37f1347e3a06c6b4a47ed))
+- v2.1 living architecture map (3-view webview, panel & cycle detection) ([baa4efe](https://github.com/groovybronx/Vibe-Guard/commit/baa4efea6bbf40ff341f2d95bbaaa252a8691a7a))
+- v2.2 automatic AGENTS.md sync from recurring rules ([f4dbb9a](https://github.com/groovybronx/Vibe-Guard/commit/f4dbb9ad14fc6dadbe7f6609bdcc6b26c0d908c9))
+- v2.3 modular cockpit dashboard, settings shortcut & refreshed README ([d72b55c](https://github.com/groovybronx/Vibe-Guard/commit/d72b55c86810018dcadcc28e62838656c0bde763))
 
 ## [Unreleased]

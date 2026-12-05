@@ -11,6 +11,7 @@ import { analyzeBlastRadius } from '../git/blastRadius';
 import { GitClient, type InitRepositoryResult } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
 import { hasDependabotConfig } from '../github/githubSecurity';
+import { isPathWithinDirectory } from '../plugin/workspaceStore';
 import { analyzeDocument, collectWorkspaceRadarFiles } from '../radar/analyzer';
 import {
   detectReleaseProjectProfile,
@@ -127,19 +128,24 @@ async function inspectWorkspaceRadarMetrics(
   let trackerState = createInitialTrackerState();
 
   for (const relPath of radarFiles) {
-    const content = await readFileIfExists(path.join(workspaceRoot, relPath));
-    if (content === null || Buffer.byteLength(content, 'utf8') > MAX_COCKPIT_RADAR_FILE_BYTES) {
-      continue;
-    }
-    const findings = await analyzeDocument(relPath, content);
-    for (const finding of findings) {
-      if (finding.severity === 'critical') {
-        criticalSecretsCount += 1;
+    try {
+      const content = await readFileIfExists(path.join(workspaceRoot, relPath));
+      if (content === null || Buffer.byteLength(content, 'utf8') > MAX_COCKPIT_RADAR_FILE_BYTES) {
+        continue;
       }
-      trackerState = recordOccurrence(trackerState, {
-        kind: 'radar',
-        ruleId: finding.ruleId,
-      });
+      const findings = await analyzeDocument(relPath, content);
+      for (const finding of findings) {
+        if (finding.severity === 'critical') {
+          criticalSecretsCount += 1;
+        }
+        trackerState = recordOccurrence(trackerState, {
+          kind: 'radar',
+          ruleId: finding.ruleId,
+        });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`[VibeGuard Cockpit] Failed to scan "${relPath}": ${message}\n`);
     }
   }
 
@@ -449,16 +455,24 @@ export async function executeSetupRelease(
   });
 
   const workflowPath = path.join(workspaceRoot, '.github', 'workflows', 'release-please.yml');
+  const configPath = path.join(workspaceRoot, 'release-please-config.json');
+  const manifestPath = path.join(workspaceRoot, '.release-please-manifest.json');
   const changelogPath = path.join(workspaceRoot, 'CHANGELOG.md');
   await mkdir(path.dirname(workflowPath), { recursive: true });
+  for (const target of [
+    workflowPath,
+    configPath,
+    manifestPath,
+    ...(generated.changelogMd !== null ? [changelogPath] : []),
+  ]) {
+    if (!(await isPathWithinDirectory(path.dirname(target), workspaceRoot))) {
+      throw new Error(`Refusing to write outside authorized workspace: ${target}`);
+    }
+  }
   await Promise.all([
     writeFile(workflowPath, generated.workflowYaml, 'utf8'),
-    writeFile(path.join(workspaceRoot, 'release-please-config.json'), generated.configJson, 'utf8'),
-    writeFile(
-      path.join(workspaceRoot, '.release-please-manifest.json'),
-      generated.manifestJson,
-      'utf8',
-    ),
+    writeFile(configPath, generated.configJson, 'utf8'),
+    writeFile(manifestPath, generated.manifestJson, 'utf8'),
     ...(generated.changelogMd !== null
       ? [writeFile(changelogPath, generated.changelogMd, 'utf8')]
       : []),

@@ -1,3 +1,4 @@
+import { request as httpRequest } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import * as os from 'node:os';
@@ -192,6 +193,52 @@ describe('web preview server', () => {
       expect(gitignore).toContain('.env');
     } finally {
       await srv.close();
+    }
+  });
+
+  it('rejects cross-origin, wrong-Host, and non-JSON POST requests with 403', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-web-sec-'));
+    const srv = await startTestServer(tmpDir);
+    try {
+      const wrongHostStatus = await new Promise<number>((resolve, reject) => {
+        const target = new URL(`${srv.baseUrl}/api/health`);
+        const req = httpRequest(
+          {
+            hostname: target.hostname,
+            port: Number(target.port),
+            path: target.pathname,
+            method: 'GET',
+            headers: { Host: 'evil.example.com:3000' },
+          },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+      expect(wrongHostStatus).toBe(403);
+
+      const crossOriginRes = await fetch(`${srv.baseUrl}/api/action`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://evil.example.com',
+        },
+        body: JSON.stringify({ action: 'protectEnv' }),
+      });
+      expect(crossOriginRes.status).toBe(403);
+
+      const plainTextRes = await fetch(`${srv.baseUrl}/api/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ action: 'protectEnv' }),
+      });
+      expect(plainTextRes.status).toBe(403);
+    } finally {
+      await srv.close();
+      await rm(tmpDir, { recursive: true, force: true });
     }
   });
 });

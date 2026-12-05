@@ -120,7 +120,6 @@ export class RadarWatcherController implements vscode.Disposable {
       clearTimeout(pendingTimer);
       this.radarDebounceTimers.delete(key);
     }
-    this.deps.diagnosticsController.updateDiagnostics(uri, []);
   }
 
   public clearSavedSignatures(): void {

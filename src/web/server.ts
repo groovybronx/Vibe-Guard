@@ -12,7 +12,7 @@ import type { FindingSeverity } from '../core/types';
 import { renderWebCockpitHtml } from './cockpitPage';
 
 const DEFAULT_PORT = 3000;
-const DEFAULT_HOST = '0.0.0.0';
+const DEFAULT_HOST = '127.0.0.1';
 const MAX_BODY_BYTES = 64 * 1024;
 
 const ALLOWED_DOCS: ReadonlySet<string> = new Set([
@@ -223,11 +223,43 @@ async function runRadarScan(
   };
 }
 
+function isLoopbackHost(hostValue: string): boolean {
+  const trimmed = hostValue.trim().toLowerCase();
+  if (!trimmed) {
+    return false;
+  }
+  const hostname = trimmed.startsWith('[')
+    ? trimmed.slice(0, trimmed.indexOf(']') + 1)
+    : (trimmed.split(':')[0] ?? '');
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+}
+
+function isAllowedOrigin(originHeader: string | undefined): boolean {
+  if (!originHeader) {
+    return true;
+  }
+  try {
+    const parsed = new URL(originHeader);
+    return (
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]'
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function handleRequest(
   req: IncomingMessage,
   res: ServerResponse,
   baseWorkspaceRoot: string,
 ): Promise<void> {
+  if (req.headers.host && !isLoopbackHost(req.headers.host)) {
+    sendJson(res, 403, { error: 'Forbidden Host header.' });
+    return;
+  }
+
   const method = req.method ?? 'GET';
   const rawUrl = req.url ?? '/';
   const parsedUrl = new URL(rawUrl, 'http://localhost');
@@ -305,6 +337,17 @@ async function handleRequest(
   }
 
   if (method === 'POST' && pathname === '/api/action') {
+    const contentType = req.headers['content-type'] ?? '';
+    if (!contentType.toLowerCase().startsWith('application/json')) {
+      sendJson(res, 403, { error: 'Content-Type must be application/json.' });
+      return;
+    }
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    if (!isAllowedOrigin(originHeader)) {
+      sendJson(res, 403, { error: 'Cross-origin POST requests are forbidden.' });
+      return;
+    }
+
     let rawBody = '';
     try {
       rawBody = await readRequestBody(req);
