@@ -20,7 +20,7 @@
 
 - [x] **Phase 0 — Development Hygiene:** Disable the globally installed VibeGuard plugin while developing inside `Vibe-Guard`, and execute each phase on a dedicated branch (`1 PR` per phase).
 - [x] **Chantier A — Plugin-Only Slim-Down & EN-Only Simplification** → [chantier-a-slim-down.md](./chantier-a-slim-down.md) (branch `refactor/remove-ide-web`)
-- [ ] **Chantier B — P0 Security, Performance, Version & Contract Hardening** → [chantier-b-p0-hardening.md](./chantier-b-p0-hardening.md) (branch `fix/audit-p0-hardening`)
+- [x] **Chantier B — P0 Security, Performance, Version & Contract Hardening** → [chantier-b-p0-hardening.md](./chantier-b-p0-hardening.md) (branch `fix/audit-p0-hardening`)
 - [ ] **Chantier C — 1-by-1 Feature Validation (`F01`–`F12`)** → Just-in-time mini-plan per feature on the clean post-B codebase.
 
 ---

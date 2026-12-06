@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -98,5 +99,57 @@ describe('hooksGuard', () => {
     expect(status.gitleaks).toBe(false);
     expect(status.installCommands.lefthook).toBe('brew install lefthook');
     expect(status.installCommands.gitleaks).toBe('brew install gitleaks');
+  });
+
+  it('passes staged_files outside sh -c single quotes via "$@" to prevent shell injection', async () => {
+    const yml = buildLefthookConfig([STACK_PROFILES.node, STACK_PROFILES.python]);
+    expect(yml).toContain('\\"$@\\"');
+    expect(yml).toContain('\' -- {staged_files}"');
+    // Ensure {staged_files} is never interpolated inside the sh -c '...' body
+    expect(yml).not.toMatch(/sh -c '[^']*\{staged_files\}[^']*'/);
+
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-hooks-exec-'));
+    try {
+      const fakeBin = path.join(tmpDir, 'fake-linter');
+      await writeFile(
+        fakeBin,
+        '#!/bin/sh\nfor arg in "$@"; do printf "ARG:%s\\n" "$arg"; done\n',
+        'utf8',
+      );
+      await chmod(fakeBin, 0o755);
+
+      const cmdYml = buildLefthookConfig([
+        {
+          ...STACK_PROFILES.generic,
+          lefthookCommands: [
+            {
+              id: 'fake-lint',
+              glob: '*.ts',
+              requiredBinary: fakeBin,
+              runCommand: `${fakeBin} --fix {staged_files}`,
+              installHint: 'n/a',
+            },
+          ],
+        },
+      ]);
+
+      const match = /run: "sh -c '(.+)' -- \{staged_files\}"/.exec(cmdYml);
+      expect(match?.[1]).toBeTruthy();
+      const body = match![1]!.replace(/\\"/g, '"').replace(/'\\''/g, "'");
+
+      const output = execFileSync(
+        'sh',
+        ['-c', body, '--', "it's a file.ts", 'space file.ts', '$(echo PWNED).ts'],
+        { encoding: 'utf8' },
+      );
+
+      expect(output).toBe(
+        ['ARG:--fix', "ARG:it's a file.ts", 'ARG:space file.ts', 'ARG:$(echo PWNED).ts', ''].join(
+          '\n',
+        ),
+      );
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

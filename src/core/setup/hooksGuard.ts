@@ -128,8 +128,9 @@ function wrapCommandWithBinaryGuard(cmd: LefthookStackCommand): string {
     ? `[ -x "${safeBinary}" ] || [ -x "${safeBinary}.cmd" ]`
     : `command -v ${safeBinary} >/dev/null 2>&1`;
 
-  const body = `if ${checkExpr}; then ${cmd.runCommand}; else echo "[VibeGuard] ${safeBinary} not found — skipping ${safeId}. Install: ${safeHint}"; fi`;
-  return `sh -c '${escapePosixSingleQuoted(body)}'`;
+  const safeRunCommand = cmd.runCommand.replace(/\{staged_files\}/g, '"$@"');
+  const body = `if ${checkExpr}; then ${safeRunCommand}; else echo "[VibeGuard] ${safeBinary} not found — skipping ${safeId}. Install: ${safeHint}"; fi`;
+  return `sh -c '${escapePosixSingleQuoted(body)}' -- {staged_files}`;
 }
 
 /**

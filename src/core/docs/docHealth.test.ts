@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -74,7 +75,7 @@ describe('docHealth', () => {
       const setupHealth = await inspectWorkspaceDocHealth(tmpDir);
       expect(setupHealth.phase).toBe('needs-setup');
 
-      await mkdir(path.join(tmpDir, '.git'), { recursive: true });
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tmpDir });
       await writeFile(path.join(tmpDir, '.editorconfig'), 'root = true\n', 'utf8');
       await writeFile(path.join(tmpDir, 'lefthook.yml'), 'pre-commit:\n', 'utf8');
 
@@ -97,7 +98,7 @@ describe('docHealth', () => {
   it('prioritizes docs/plan/*/plan.md over PRD.md and falls back cleanly', async () => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-dochealth-plan-'));
     try {
-      await mkdir(path.join(tmpDir, '.git'), { recursive: true });
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tmpDir });
       await writeFile(path.join(tmpDir, '.editorconfig'), 'root = true\n', 'utf8');
       await writeFile(path.join(tmpDir, 'lefthook.yml'), 'pre-commit:\n', 'utf8');
       await writeFile(
@@ -174,7 +175,7 @@ describe('docHealth', () => {
   it('sorts YYYYMMDD-* plan directories ahead of undated folders', async () => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-dochealth-order-'));
     try {
-      await mkdir(path.join(tmpDir, '.git'), { recursive: true });
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tmpDir });
       await writeFile(path.join(tmpDir, '.editorconfig'), 'root = true\n', 'utf8');
       await writeFile(path.join(tmpDir, 'lefthook.yml'), 'pre-commit:\n', 'utf8');
       await writeFile(
@@ -227,5 +228,19 @@ describe('docHealth', () => {
         '# AGENTS.md\n\n## 1. Mission\nCollaborate pragmatically on this project.\n',
       ),
     ).toEqual([]);
+  });
+
+  it('detects Git repository inside monorepo subdirectories', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-dochealth-mono-'));
+    try {
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tmpDir });
+      const pkgDir = path.join(tmpDir, 'packages', 'web');
+      await mkdir(pkgDir, { recursive: true });
+
+      const health = await inspectWorkspaceDocHealth(pkgDir);
+      expect(health.isGitRepo).toBe(true);
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -58,10 +58,40 @@ describe('hookHandlers', () => {
 
   it('flags destructive shell commands with force_ask and allows safe commands', async () => {
     expect(isDestructiveShellCommand('git push --force origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git -C /repo push --force origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git -c user.name=bot push -f origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push --force=true origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push origin +main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push origin +HEAD:main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push +main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push -f')).not.toBeNull();
+    expect(isDestructiveShellCommand('git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('git reset --hard HEAD~1')).not.toBeNull();
+    expect(isDestructiveShellCommand('git reset --hard origin/main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git -C /repo reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand("sh -c 'git push --force origin main'")).not.toBeNull();
+    expect(isDestructiveShellCommand('bash -lc "git reset --hard"')).not.toBeNull();
+    expect(isDestructiveShellCommand('env FOO=1 git reset --hard origin/main')).not.toBeNull();
+    expect(isDestructiveShellCommand('sudo -u deploy git push -f origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('doas -u root git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('time git push --force origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('nohup git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('nice -n 5 git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('timeout 10 git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('if true; then git push -f origin main; fi')).not.toBeNull();
+    expect(isDestructiveShellCommand('(git reset --hard)')).not.toBeNull();
+    expect(isDestructiveShellCommand('echo $(git reset --hard)')).not.toBeNull();
     expect(isDestructiveShellCommand('rm -r -f .git')).not.toBeNull();
     expect(isDestructiveShellCommand('rm -fr .git')).not.toBeNull();
     expect(isDestructiveShellCommand('rm --recursive --force ./repo/.git')).not.toBeNull();
+    expect(isDestructiveShellCommand("sh -c 'git push --force-with-lease origin main'")).toBeNull();
+    expect(isDestructiveShellCommand('env FOO=1 git status')).toBeNull();
+    expect(isDestructiveShellCommand('git push --force-with-lease origin main')).toBeNull();
     expect(isDestructiveShellCommand('git push --force-with-lease origin feat/x')).toBeNull();
+    expect(isDestructiveShellCommand('git push origin main')).toBeNull();
+    expect(isDestructiveShellCommand('git push --force origin feat/x')).toBeNull();
+    expect(isDestructiveShellCommand('git reset --soft HEAD~1')).toBeNull();
+    expect(isDestructiveShellCommand('git reset HEAD file.ts')).toBeNull();
     expect(isDestructiveShellCommand('rm -rf node_modules')).toBeNull();
     expect(isDestructiveShellCommand('rm -f .gitignore')).toBeNull();
 
@@ -157,54 +187,62 @@ describe('hookHandlers', () => {
     execFileSync('git', ['add', '-A'], { cwd: tempDir });
     execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
 
-    const branchStateFilePath = path.join(tempDir, 'branch-state.json');
-    const snapStateFilePath = path.join(tempDir, 'snap-state.json');
+    const stateDir = mkdtempSync(path.join(os.tmpdir(), 'vg-hooks-branch-state-'));
+    try {
+      const branchStateFilePath = path.join(stateDir, 'branch-state.json');
+      const snapStateFilePath = path.join(stateDir, 'snap-state.json');
 
-    const firstEdit = await handlePreToolUse(
-      {
-        cwd: tempDir,
-        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
-      },
-      {
-        branchStateFilePath,
-        stateFilePath: snapStateFilePath,
-        branchReminderCooldownMs: 3_600_000,
-        now: 1_000_000,
-      },
-    );
-    expect(firstEdit.decision).toBe('ask');
-    expect(firstEdit.reason).toContain('vibeguard-git-flow');
+      const firstEdit = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
+        },
+        {
+          dataDir: stateDir,
+          branchStateFilePath,
+          stateFilePath: snapStateFilePath,
+          branchReminderCooldownMs: 3_600_000,
+          now: 1_000_000,
+        },
+      );
+      expect(firstEdit.decision).toBe('ask');
+      expect(firstEdit.reason).toContain('vibeguard-git-flow');
 
-    // Within cooldown: should allow without nagging
-    const secondEdit = await handlePreToolUse(
-      {
-        cwd: tempDir,
-        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
-      },
-      {
-        branchStateFilePath,
-        stateFilePath: snapStateFilePath,
-        branchReminderCooldownMs: 3_600_000,
-        now: 1_100_000,
-      },
-    );
-    expect(secondEdit.decision).toBe('allow');
+      // Within cooldown: should allow without nagging
+      const secondEdit = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
+        },
+        {
+          dataDir: stateDir,
+          branchStateFilePath,
+          stateFilePath: snapStateFilePath,
+          branchReminderCooldownMs: 3_600_000,
+          now: 1_100_000,
+        },
+      );
+      expect(secondEdit.decision).toBe('allow');
 
-    // On a feature branch: should allow even after cooldown
-    execFileSync('git', ['checkout', '-b', 'feat/auth'], { cwd: tempDir });
-    const featureBranchEdit = await handlePreToolUse(
-      {
-        cwd: tempDir,
-        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
-      },
-      {
-        branchStateFilePath,
-        stateFilePath: snapStateFilePath,
-        branchReminderCooldownMs: 3_600_000,
-        now: 10_000_000,
-      },
-    );
-    expect(featureBranchEdit.decision).toBe('allow');
+      // On a feature branch: should allow even after cooldown
+      execFileSync('git', ['checkout', '-b', 'feat/auth'], { cwd: tempDir });
+      const featureBranchEdit = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
+        },
+        {
+          dataDir: stateDir,
+          branchStateFilePath,
+          stateFilePath: snapStateFilePath,
+          branchReminderCooldownMs: 3_600_000,
+          now: 10_000_000,
+        },
+      );
+      expect(featureBranchEdit.decision).toBe('allow');
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 
   it('surfaces Radar findings on dirty files once in handleStop and respects continuationActive', async () => {
@@ -305,6 +343,122 @@ describe('hookHandlers', () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
       rmSync(externalDir, { recursive: true, force: true });
+    }
+  });
+
+  it('serializes concurrent handlePreToolUse auto-snapshots under cooldown lock', async () => {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.email', 'test@vibeguard.dev'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.name', 'VibeGuard Test'], { cwd: tempDir });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: tempDir });
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## MVP\n- [ ] Build core\n\nDetailed scope for the app.\n',
+      'utf8',
+    );
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const v = 1;\n', 'utf8');
+    execFileSync('git', ['add', '-A'], { cwd: tempDir });
+    execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const v = 2;\n', 'utf8');
+
+    const stateDir = mkdtempSync(path.join(os.tmpdir(), 'vg-hooks-state-'));
+    try {
+      const stateFilePath = path.join(stateDir, 'autosnap-state.json');
+      const branchStateFilePath = path.join(stateDir, 'branch-state.json');
+
+      await Promise.all([
+        handlePreToolUse(
+          { cwd: tempDir, toolCall: { name: 'write_file', args: { Path: 'src/a.ts' } } },
+          {
+            dataDir: stateDir,
+            stateFilePath,
+            branchStateFilePath,
+            autoSnapshotCooldownMs: 120_000,
+            now: 5_000_000,
+          },
+        ),
+        handlePreToolUse(
+          { cwd: tempDir, toolCall: { name: 'write_file', args: { Path: 'src/b.ts' } } },
+          {
+            dataDir: stateDir,
+            stateFilePath,
+            branchStateFilePath,
+            autoSnapshotCooldownMs: 120_000,
+            now: 5_000_000,
+          },
+        ),
+      ]);
+
+      const refsOut = execFileSync(
+        'git',
+        ['for-each-ref', '--format=%(refname)', 'refs/vibeguard/snapshots'],
+        { cwd: tempDir, encoding: 'utf8' },
+      ).trim();
+      const refs = refsOut.length > 0 ? refsOut.split(/\r?\n/) : [];
+      expect(refs).toHaveLength(1);
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  it('allows concurrent auto-snapshots across distinct workspaces sharing a cooldown state file', async () => {
+    const wsA = mkdtempSync(path.join(os.tmpdir(), 'vg-ws-a-'));
+    const wsB = mkdtempSync(path.join(os.tmpdir(), 'vg-ws-b-'));
+    try {
+      for (const ws of [wsA, wsB]) {
+        execFileSync('git', ['init', '-b', 'main'], { cwd: ws });
+        execFileSync('git', ['config', 'user.email', 'test@vibeguard.dev'], { cwd: ws });
+        execFileSync('git', ['config', 'user.name', 'VibeGuard Test'], { cwd: ws });
+        execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: ws });
+        writeFileSync(
+          path.join(ws, 'PRD.md'),
+          '# App PRD\n\n## MVP\n- [ ] Build core\n\nDetailed scope for the app.\n',
+          'utf8',
+        );
+        writeFileSync(path.join(ws, 'app.ts'), 'export const v = 1;\n', 'utf8');
+        execFileSync('git', ['add', '-A'], { cwd: ws });
+        execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: ws });
+        writeFileSync(path.join(ws, 'app.ts'), 'export const v = 2;\n', 'utf8');
+      }
+
+      const sharedState = path.join(tempDir, 'shared-autosnap.json');
+      const sharedBranchState = path.join(tempDir, 'shared-branch.json');
+
+      await Promise.all([
+        handlePreToolUse(
+          { cwd: wsA, toolCall: { name: 'write_file', args: { Path: 'src/a.ts' } } },
+          {
+            dataDir: tempDir,
+            stateFilePath: sharedState,
+            branchStateFilePath: sharedBranchState,
+            autoSnapshotCooldownMs: 120_000,
+            now: 7_000_000,
+          },
+        ),
+        handlePreToolUse(
+          { cwd: wsB, toolCall: { name: 'write_file', args: { Path: 'src/b.ts' } } },
+          {
+            dataDir: tempDir,
+            stateFilePath: sharedState,
+            branchStateFilePath: sharedBranchState,
+            autoSnapshotCooldownMs: 120_000,
+            now: 7_000_000,
+          },
+        ),
+      ]);
+
+      for (const ws of [wsA, wsB]) {
+        const refsOut = execFileSync(
+          'git',
+          ['for-each-ref', '--format=%(refname)', 'refs/vibeguard/snapshots'],
+          { cwd: ws, encoding: 'utf8' },
+        ).trim();
+        expect(refsOut.length > 0 ? refsOut.split(/\r?\n/) : []).toHaveLength(1);
+      }
+    } finally {
+      rmSync(wsA, { recursive: true, force: true });
+      rmSync(wsB, { recursive: true, force: true });
     }
   });
 });

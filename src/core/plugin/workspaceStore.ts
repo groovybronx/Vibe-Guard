@@ -1,17 +1,24 @@
-import { realpath, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { atomicWriteFile, readFileIfExists, withFileLock } from '../fs/fsHelpers';
+import {
+  atomicWriteFile,
+  readFileIfExists,
+  resolveCanonicalPath,
+  withFileLock,
+} from '../fs/fsHelpers';
 
 export interface WorkspaceRegistry {
   activeWorkspace?: string;
   recentWorkspaces: string[];
+  userSelectedWorkspaces: string[];
   updatedAt: number;
 }
 
 interface RawWorkspaceRegistry {
   activeWorkspace?: string | number | boolean | null;
   recentWorkspaces?: Array<string | number | boolean | null>;
+  userSelectedWorkspaces?: Array<string | number | boolean | null>;
   updatedAt?: number | string | boolean | null;
 }
 
@@ -28,12 +35,13 @@ function isValidDataDirValue(value: string | undefined): value is string {
 
 /**
  * Resolves the persistent plugin data directory from CLI args (`--data-dir=...`),
- * `PLUGIN_DATA` env var, or a deterministic OS temp fallback shared between hooks
- * and the local MCP server (even when symlinked locally).
+ * `PLUGIN_DATA` env var, or a user-scoped cache directory (`~/.cache/vibeguard`,
+ * falling back to a uid-scoped temp directory when `homedir` is unavailable).
  */
 export function resolvePluginDataDir(
   argv: readonly string[] = process.argv,
   env: NodeJS.ProcessEnv = process.env,
+  options?: { homedir?: () => string; tmpdir?: () => string; getUid?: () => number },
 ): string {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? '';
@@ -54,16 +62,23 @@ export function resolvePluginDataDir(
     return path.resolve(env.PLUGIN_DATA.trim());
   }
 
-  return path.join(os.tmpdir(), 'vibeguard-plugin-data');
-}
-
-async function resolveCanonicalPath(dirPath: string): Promise<string> {
-  const resolved = path.resolve(dirPath);
   try {
-    return await realpath(resolved);
+    const home = (options?.homedir ?? os.homedir)().trim();
+    if (home.length > 0) {
+      return path.join(home, '.cache', 'vibeguard');
+    }
   } catch {
-    return resolved;
+    // Fall through to uid-scoped temp directory when homedir is unavailable.
   }
+
+  const rawUid = options?.getUid
+    ? String(options.getUid())
+    : typeof process.getuid === 'function'
+      ? String(process.getuid())
+      : env.USER || env.USERNAME || 'user';
+  const safeUid = rawUid.replace(/[^A-Za-z0-9._-]/g, '') || 'user';
+  const tmpBase = (options?.tmpdir ?? os.tmpdir)();
+  return path.join(tmpBase, `vibeguard-plugin-data-${safeUid}`);
 }
 
 /**
@@ -79,27 +94,6 @@ export async function isSameDirectory(dirA: string, dirB: string): Promise<boole
     resolveCanonicalPath(dirB),
   ]);
   return canonA === canonB;
-}
-
-/**
- * Returns `true` when `candidatePath` resolves canonically to `rootDir` or a descendant inside `rootDir`.
- */
-export async function isPathWithinDirectory(
-  candidatePath: string,
-  rootDir: string,
-): Promise<boolean> {
-  if (!candidatePath.trim() || !rootDir.trim()) {
-    return false;
-  }
-  const [canonCandidate, canonRoot] = await Promise.all([
-    resolveCanonicalPath(candidatePath),
-    resolveCanonicalPath(rootDir),
-  ]);
-  if (canonCandidate === canonRoot) {
-    return true;
-  }
-  const rel = path.relative(canonRoot, canonCandidate);
-  return rel.length > 0 && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
 /**
@@ -141,11 +135,11 @@ export async function loadWorkspaceRegistry(dataDir: string): Promise<WorkspaceR
   try {
     const raw = await readFileIfExists(filePath);
     if (raw === null) {
-      return { recentWorkspaces: [], updatedAt: 0 };
+      return { recentWorkspaces: [], userSelectedWorkspaces: [], updatedAt: 0 };
     }
     const parsed = JSON.parse(raw) as RawWorkspaceRegistry | null;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { recentWorkspaces: [], updatedAt: 0 };
+      return { recentWorkspaces: [], userSelectedWorkspaces: [], updatedAt: 0 };
     }
 
     const rawRecent = Array.isArray(parsed.recentWorkspaces)
@@ -162,6 +156,20 @@ export async function loadWorkspaceRegistry(dataDir: string): Promise<WorkspaceR
       }
     }
 
+    const rawUserSelected = Array.isArray(parsed.userSelectedWorkspaces)
+      ? parsed.userSelectedWorkspaces.filter(
+          (v): v is string => typeof v === 'string' && v.trim().length > 0,
+        )
+      : [];
+
+    const existingUserSelected: string[] = [];
+    for (const candidate of rawUserSelected) {
+      const resolved = path.resolve(candidate);
+      if (!existingUserSelected.includes(resolved) && (await isExistingDirectory(resolved))) {
+        existingUserSelected.push(resolved);
+      }
+    }
+
     let activeWorkspace: string | undefined;
     if (typeof parsed.activeWorkspace === 'string' && parsed.activeWorkspace.trim().length > 0) {
       const resolvedActive = path.resolve(parsed.activeWorkspace);
@@ -174,9 +182,14 @@ export async function loadWorkspaceRegistry(dataDir: string): Promise<WorkspaceR
     }
 
     const updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0;
-    return { activeWorkspace, recentWorkspaces: existingRecent, updatedAt };
+    return {
+      activeWorkspace,
+      recentWorkspaces: existingRecent,
+      userSelectedWorkspaces: existingUserSelected,
+      updatedAt,
+    };
   } catch {
-    return { recentWorkspaces: [], updatedAt: 0 };
+    return { recentWorkspaces: [], userSelectedWorkspaces: [], updatedAt: 0 };
   }
 }
 
@@ -212,6 +225,48 @@ export async function recordActiveWorkspace(
     const next: WorkspaceRegistry = {
       activeWorkspace: resolved,
       recentWorkspaces,
+      userSelectedWorkspaces: current.userSelectedWorkspaces,
+      updatedAt: Date.now(),
+    };
+
+    await atomicWriteFile(filePath, JSON.stringify(next, null, 2));
+    return next;
+  });
+}
+
+/**
+ * Persists a human-selected cold-start workspace in `userSelectedWorkspaces`
+ * without promoting it into `activeWorkspace` or `recentWorkspaces` (trusted roots).
+ */
+export async function recordUserSelectedWorkspace(
+  dataDir: string,
+  workspacePath: string,
+  options?: { pluginRoot?: string },
+): Promise<WorkspaceRegistry> {
+  if (!workspacePath.trim()) {
+    return loadWorkspaceRegistry(dataDir);
+  }
+
+  const resolved = path.resolve(workspacePath);
+  if (!(await isExistingDirectory(resolved))) {
+    return loadWorkspaceRegistry(dataDir);
+  }
+  if (await isPluginDirectory(resolved, options?.pluginRoot)) {
+    return loadWorkspaceRegistry(dataDir);
+  }
+
+  const filePath = path.join(dataDir, REGISTRY_FILE_NAME);
+  return withFileLock(filePath, async () => {
+    const current = await loadWorkspaceRegistry(dataDir);
+    const userSelectedWorkspaces = [
+      resolved,
+      ...current.userSelectedWorkspaces.filter((item) => item !== resolved),
+    ].slice(0, MAX_RECENT_WORKSPACES);
+
+    const next: WorkspaceRegistry = {
+      activeWorkspace: current.activeWorkspace,
+      recentWorkspaces: current.recentWorkspaces,
+      userSelectedWorkspaces,
       updatedAt: Date.now(),
     };
 

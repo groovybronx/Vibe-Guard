@@ -89,5 +89,5 @@
 
 ## Verification Gates
 
-- [ ] `graph-it scan && graph-it tool scan_dead_code` → 0 cycles, 0 unused symbols in `src/`.
-- [ ] `npm run typecheck && npm run lint && npm test && npm run build` → all pass.
+- [x] `graph-it scan && graph-it tool scan_dead_code` → 0 cycles, 0 unused symbols in `src/`.
+- [x] `npm run typecheck && npm run lint && npm test && npm run build` → all pass.

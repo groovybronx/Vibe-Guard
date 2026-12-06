@@ -1,26 +1,31 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import {
+  COCKPIT_ACTION_NAMES,
   type CockpitActionName,
   type CockpitActionResult,
   type CockpitSnapshot,
   getCockpitSnapshot,
   runCockpitAction,
 } from '../../core/cockpit/cockpitService';
+import { isPathWithinDirectory, resolveCanonicalPath } from '../../core/fs/fsHelpers';
 import {
   isExistingDirectory,
-  isPathWithinDirectory,
   isPluginDirectory,
+  isSameDirectory,
   loadWorkspaceRegistry,
   recordActiveWorkspace,
+  recordUserSelectedWorkspace,
   resolvePluginDataDir,
 } from '../../core/plugin/workspaceStore';
 import { detectExternalTools, type ExternalToolsStatus } from '../../core/setup/hooksGuard';
 import { STACK_PROFILES } from '../../core/stacks/stackRegistry';
+import { APP_VERSION } from '../../core/version';
 
 export const COCKPIT_RESOURCE_URI = 'ui://vibeguard/cockpit.html';
 export const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
@@ -37,20 +42,85 @@ export interface CockpitActionToolPayload extends Omit<CockpitActionResult, 'sna
   snapshot: CockpitToolPayload;
 }
 
-const ACTION_ENUM = z.enum([
-  'createSnapshot',
-  'rollbackLatest',
-  'initGit',
-  'protectEnv',
-  'applyQuality',
-  'setupLefthook',
-  'setupCi',
-  'setupRelease',
-  'setupDebug',
-  'syncAgents',
-  'githubSecurity',
-  'scanRadar',
+const ACTION_ENUM = z.enum(COCKPIT_ACTION_NAMES);
+
+const SENSITIVE_HOME_SEGMENTS = new Set([
+  '.ssh',
+  '.aws',
+  '.gnupg',
+  '.config',
+  '.kube',
+  '.gemini',
+  '.npm',
+  '.git',
+  'library',
+  '.docker',
+  '.local',
+  '.password-store',
+  '.pki',
+  '.netrc',
 ]);
+
+async function isSensitiveHomePath(candidatePath: string, homeDir: string): Promise<boolean> {
+  try {
+    const [canonHome, canonCandidate] = await Promise.all([
+      realpath(path.resolve(homeDir)),
+      realpath(path.resolve(candidatePath)),
+    ]);
+    const rel = path.relative(canonHome, canonCandidate);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      return false;
+    }
+    return rel.split(path.sep).some((seg) => SENSITIVE_HOME_SEGMENTS.has(seg.toLowerCase()));
+  } catch {
+    return false;
+  }
+}
+
+async function validateUserSelectedHomeWorkspace(
+  candidatePath: string,
+  homeDir: string,
+): Promise<{ allowed: boolean; canonicalPath?: string; reason?: string }> {
+  let canonHome: string;
+  let canonCandidate: string;
+  try {
+    [canonHome, canonCandidate] = await Promise.all([
+      realpath(path.resolve(homeDir)),
+      realpath(path.resolve(candidatePath)),
+    ]);
+  } catch {
+    return {
+      allowed: false,
+      reason: 'Requested workspacePath could not be resolved on disk.',
+    };
+  }
+
+  if (canonCandidate === canonHome) {
+    return {
+      allowed: false,
+      reason:
+        'Home directory root cannot be selected as a VibeGuard workspace; pick a project subfolder.',
+    };
+  }
+
+  const rel = path.relative(canonHome, canonCandidate);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    return {
+      allowed: false,
+      reason: 'Requested workspacePath must be a project directory inside your home directory.',
+    };
+  }
+
+  const segments = rel.split(path.sep);
+  if (segments.some((seg) => SENSITIVE_HOME_SEGMENTS.has(seg.toLowerCase()))) {
+    return {
+      allowed: false,
+      reason: 'Sensitive hidden directory cannot be selected as a VibeGuard workspace.',
+    };
+  }
+
+  return { allowed: true, canonicalPath: canonCandidate };
+}
 
 /**
  * Resolves the MCP App HTML path, supporting `VIBEGUARD_APP_HTML` for rapid UI iteration.
@@ -169,11 +239,13 @@ export function createVibeGuardMcpServer(options?: {
   defaultWorkspace?: string;
   dataDir?: string;
   pluginRoot?: string;
+  homeDir?: string;
   readAppHtml?: () => Promise<string>;
 }): McpServer {
   const dataDir = options?.dataDir ?? resolvePluginDataDir(process.argv, process.env);
   const pluginRoot =
     options?.pluginRoot ?? (process.env.PLUGIN_ROOT?.trim() || path.resolve(__dirname, '..'));
+  const resolvedHomeDir = options?.homeDir ?? os.homedir();
 
   const readHtml =
     options?.readAppHtml ??
@@ -184,7 +256,7 @@ export function createVibeGuardMcpServer(options?: {
 
   const server = new McpServer({
     name: 'vibeguard',
-    version: '0.13.0',
+    version: APP_VERSION,
   });
 
   async function collectMcpRoots(): Promise<string[]> {
@@ -214,7 +286,13 @@ export function createVibeGuardMcpServer(options?: {
     }
   }
 
-  async function resolveWorkspaceContext(requested?: string): Promise<{
+  async function resolveWorkspaceContext(
+    requested?: string,
+    resolveOptions?: {
+      allowUserSelectedPath?: boolean;
+      allowExactUserSelectedMatch?: boolean;
+    },
+  ): Promise<{
     workspaceRoot: string | null;
     availableWorkspaces: string[];
     rejectionReason?: string;
@@ -235,6 +313,20 @@ export function createVibeGuardMcpServer(options?: {
         !registryWorkspaces.includes(resolved)
       ) {
         registryWorkspaces.push(resolved);
+      }
+    }
+
+    const userSelectedWorkspaces: string[] = [];
+    for (const candidate of registry.userSelectedWorkspaces) {
+      if (!candidate) {
+        continue;
+      }
+      const resolved = path.resolve(candidate);
+      if (
+        !(await isPluginDirectory(resolved, pluginRoot)) &&
+        !userSelectedWorkspaces.includes(resolved)
+      ) {
+        userSelectedWorkspaces.push(resolved);
       }
     }
 
@@ -275,6 +367,14 @@ export function createVibeGuardMcpServer(options?: {
         addTrustedRoot(resolvedDefault);
       }
     }
+    if (
+      resolveOptions?.allowUserSelectedPath === true ||
+      resolveOptions?.allowExactUserSelectedMatch === true
+    ) {
+      for (const r of userSelectedWorkspaces) {
+        addAvailable(r);
+      }
+    }
 
     let selected: string | null = null;
 
@@ -301,13 +401,12 @@ export function createVibeGuardMcpServer(options?: {
           rejectionReason: 'Requested workspacePath does not exist or is not a directory.',
         };
       }
-
-      if (trustedRoots.length === 0) {
+      if (await isSensitiveHomePath(resolvedReq, resolvedHomeDir)) {
         return {
           workspaceRoot: null,
           availableWorkspaces,
           rejectionReason:
-            'No authorized MCP roots or registered workspaces; cannot accept workspacePath.',
+            'Sensitive hidden directory cannot be selected as a VibeGuard workspace.',
         };
       }
 
@@ -318,18 +417,50 @@ export function createVibeGuardMcpServer(options?: {
           break;
         }
       }
-      if (!isAuthorized) {
-        return {
-          workspaceRoot: null,
-          availableWorkspaces,
-          rejectionReason:
-            'Requested workspacePath is outside authorized MCP roots and registered workspaces.',
-        };
-      }
 
-      selected = resolvedReq;
-      addAvailable(resolvedReq);
-      await recordActiveWorkspace(dataDir, resolvedReq, { pluginRoot });
+      if (isAuthorized) {
+        selected = resolvedReq;
+        addAvailable(resolvedReq);
+        await recordActiveWorkspace(dataDir, resolvedReq, { pluginRoot });
+      } else {
+        let exactUserSelected = false;
+        if (resolveOptions?.allowExactUserSelectedMatch === true) {
+          for (const entry of userSelectedWorkspaces) {
+            if (await isSameDirectory(resolvedReq, entry)) {
+              exactUserSelected = true;
+              break;
+            }
+          }
+        }
+
+        if (exactUserSelected) {
+          selected = await resolveCanonicalPath(resolvedReq);
+          addAvailable(selected);
+        } else if (resolveOptions?.allowUserSelectedPath === true) {
+          const validation = await validateUserSelectedHomeWorkspace(resolvedReq, resolvedHomeDir);
+          if (!validation.allowed || !validation.canonicalPath) {
+            return {
+              workspaceRoot: null,
+              availableWorkspaces,
+              rejectionReason:
+                validation.reason ??
+                'Requested workspacePath is outside authorized project directories.',
+            };
+          }
+          selected = validation.canonicalPath;
+          addAvailable(validation.canonicalPath);
+          await recordUserSelectedWorkspace(dataDir, validation.canonicalPath, { pluginRoot });
+        } else {
+          return {
+            workspaceRoot: null,
+            availableWorkspaces,
+            rejectionReason:
+              trustedRoots.length === 0
+                ? 'No authorized MCP roots or registered workspaces; cannot accept workspacePath.'
+                : 'Requested workspacePath is outside authorized MCP roots and registered workspaces.',
+          };
+        }
+      }
     }
 
     if (!selected && options?.defaultWorkspace) {
@@ -349,6 +480,16 @@ export function createVibeGuardMcpServer(options?: {
       selected = registryWorkspaces[0];
     }
 
+    if (
+      !selected &&
+      (resolveOptions?.allowUserSelectedPath === true ||
+        resolveOptions?.allowExactUserSelectedMatch === true) &&
+      userSelectedWorkspaces.length > 0 &&
+      userSelectedWorkspaces[0]
+    ) {
+      selected = userSelectedWorkspaces[0];
+    }
+
     if (!selected) {
       const cwd = path.resolve(process.cwd());
       if (
@@ -364,9 +505,14 @@ export function createVibeGuardMcpServer(options?: {
     return { workspaceRoot: selected, availableWorkspaces };
   }
 
-  async function buildCockpitPayload(requested?: string): Promise<CockpitToolPayload> {
-    const { workspaceRoot, availableWorkspaces, rejectionReason } =
-      await resolveWorkspaceContext(requested);
+  async function buildCockpitPayload(
+    requested?: string,
+    resolveOptions?: { allowUserSelectedPath?: boolean },
+  ): Promise<CockpitToolPayload> {
+    const { workspaceRoot, availableWorkspaces, rejectionReason } = await resolveWorkspaceContext(
+      requested,
+      resolveOptions,
+    );
     if (!workspaceRoot) {
       const externalTools = await detectExternalTools();
       return buildUnresolvedSnapshot(availableWorkspaces, externalTools, rejectionReason);
@@ -459,7 +605,7 @@ export function createVibeGuardMcpServer(options?: {
       },
     },
     async ({ workspacePath }) => {
-      const payload = await buildCockpitPayload(workspacePath);
+      const payload = await buildCockpitPayload(workspacePath, { allowUserSelectedPath: true });
       return {
         content: [{ type: 'text', text: formatSnapshotSummary(payload) }],
         structuredContent: toStructuredContent(payload),
@@ -483,8 +629,10 @@ export function createVibeGuardMcpServer(options?: {
       },
     },
     async ({ workspacePath, action }) => {
-      const { workspaceRoot, availableWorkspaces, rejectionReason } =
-        await resolveWorkspaceContext(workspacePath);
+      const { workspaceRoot, availableWorkspaces, rejectionReason } = await resolveWorkspaceContext(
+        workspacePath,
+        { allowExactUserSelectedMatch: true },
+      );
       if (!workspaceRoot) {
         const externalTools = await detectExternalTools();
         const unresolved = buildUnresolvedSnapshot(

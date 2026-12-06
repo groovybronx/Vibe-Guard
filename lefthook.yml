@@ -8,13 +8,13 @@ pre-commit:
         gitleaks protect --staged --redact;
         else echo "[VibeGuard] gitleaks not installed — skipping staged secret scan (https://github.com/gitleaks/gitleaks)"; fi'
     node-eslint:
-      glob: "*.{js,jsx,ts,tsx}"
+      glob: '*.{js,jsx,ts,tsx}'
       stage_fixed: true
-      run: "sh -c 'if command -v npx >/dev/null 2>&1; then if [ -x ./node_modules/.bin/eslint ]; then ./node_modules/.bin/eslint --fix {staged_files}; fi; else echo \"[VibeGuard] npx not found — skipping node-eslint. Install: npm install -D eslint\"; fi'"
+      run: 'sh -c ''if [ -x "./node_modules/.bin/eslint" ] || [ -x "./node_modules/.bin/eslint.cmd" ]; then ./node_modules/.bin/eslint --fix "$@"; else echo "[VibeGuard] ./node_modules/.bin/eslint not found — skipping node-eslint. Install: npm install -D eslint"; fi'' -- {staged_files}'
     node-prettier:
-      glob: "*.{js,jsx,ts,tsx,json,css,md}"
+      glob: '*.{js,jsx,ts,tsx,json,css,md}'
       stage_fixed: true
-      run: "sh -c 'if command -v npx >/dev/null 2>&1; then if [ -x ./node_modules/.bin/prettier ]; then ./node_modules/.bin/prettier --write {staged_files}; fi; else echo \"[VibeGuard] npx not found — skipping node-prettier. Install: npm install -D prettier\"; fi'"
+      run: 'sh -c ''if [ -x "./node_modules/.bin/prettier" ] || [ -x "./node_modules/.bin/prettier.cmd" ]; then ./node_modules/.bin/prettier --write "$@"; else echo "[VibeGuard] ./node_modules/.bin/prettier not found — skipping node-prettier. Install: npm install -D prettier"; fi'' -- {staged_files}'
 
 commit-msg:
   commands:
