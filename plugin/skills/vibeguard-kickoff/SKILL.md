@@ -26,7 +26,7 @@ Never jump straight into generating application code from a vague prompt. Establ
    - **`README.md`**: Positioning statement, Why/How table, architecture summary, features, prerequisites & quick start, configuration table, and verification commands.
    - **`AGENTS.md`**: Project-specific agent rules, architectural boundaries, strict typing & error-handling rules, plus the `<!-- VIBEGUARD:START -->` / `<!-- VIBEGUARD:END -->` managed block.
 4. **Ensure baseline hygiene**: Recommend initializing Git (`main`), `.gitignore` (protecting `.env*`), `.editorconfig`, and Lefthook + Gitleaks (or triggering VibeGuard's Setup Guard actions).
-5. **Transition**: Once the user approves the foundation docs, create a feature branch (see `vibeguard-git-flow`) and start Milestone 1 using `/plan` and the `vibeguard-milestone` skill.
+5. **Transition**: Once the user approves the foundation docs, create a feature branch if remote `origin` is configured (see `vibeguard-git-flow`), then start Milestone 1 using `/plan` and the `vibeguard-milestone` skill (refining `docs/plan/<YYYYMMDD>-mvp/plan.md` or creating a scoped `docs/plan/<YYYYMMDD>-<slug>/plan.md`).
 
 ---
 

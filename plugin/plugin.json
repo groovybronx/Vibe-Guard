@@ -9,6 +9,6 @@
   "suggestedPrompts": [
     "Open the VibeGuard Cockpit for this project",
     "Frame this project idea with vibeguard-kickoff before coding",
-    "Plan the next PRD.md milestone with /plan"
+    "Plan the next milestone in docs/plan/ with /plan"
   ]
 }
