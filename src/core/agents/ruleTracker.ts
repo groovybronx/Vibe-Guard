@@ -1,5 +1,3 @@
-export type TrackerLocale = 'en' | 'fr';
-
 export type TrackerCategory = 'radar';
 
 export interface TrackedOccurrence {
@@ -29,30 +27,26 @@ export interface RecommendedRule {
 
 interface RuleTemplate {
   id: string;
-  en: string;
-  fr: string;
+  text: string;
 }
 
 const RADAR_RULE_TEMPLATES: Record<string, RuleTemplate> = {
   'secrets/public-env-exposure': {
     id: 'radar:secrets-public-env',
-    en: 'Never expose secret credentials via public client prefixes (NEXT_PUBLIC_*, VITE_*); keep secrets strictly server-side.',
-    fr: 'Ne jamais exposer de secrets via des préfixes publics client (NEXT_PUBLIC_*, VITE_*) ; garder les secrets strictement côté serveur.',
+    text: 'Never expose secret credentials via public client prefixes (NEXT_PUBLIC_*, VITE_*); keep secrets strictly server-side.',
   },
   'cost-loops/missing-deps': {
     id: 'radar:cost-loops',
-    en: 'Always declare complete dependency arrays in React useEffect hooks and guard network/LLM calls against infinite re-render loops.',
-    fr: 'Toujours déclarer des tableaux de dépendances complets dans React useEffect et protéger les appels réseau/LLM contre les boucles infinies.',
+    text: 'Always declare complete dependency arrays in React useEffect hooks and guard network/LLM calls against infinite re-render loops.',
   },
   'cost-loops/mutated-dependency': {
     id: 'radar:cost-loops',
-    en: 'Always declare complete dependency arrays in React useEffect hooks and guard network/LLM calls against infinite re-render loops.',
-    fr: 'Toujours déclarer des tableaux de dépendances complets dans React useEffect et protéger les appels réseau/LLM contre les boucles infinies.',
+    text: 'Always declare complete dependency arrays in React useEffect hooks and guard network/LLM calls against infinite re-render loops.',
   },
 };
 
 /**
- * Creates a fresh, empty RuleTrackerState suitable for JSON persistence in workspaceState.
+ * Creates a fresh, empty RuleTrackerState suitable for JSON persistence.
  */
 export function createInitialTrackerState(): RuleTrackerState {
   return {
@@ -112,7 +106,6 @@ function getTemplateForOccurrence(occ: TrackedOccurrence): RuleTemplate | null {
  */
 export function deriveRecommendedRules(
   state: RuleTrackerState,
-  locale: TrackerLocale,
   threshold: number = 2,
 ): RecommendedRule[] {
   const effectiveThreshold = Math.max(1, threshold);
@@ -127,7 +120,6 @@ export function deriveRecommendedRules(
       continue;
     }
 
-    const text = locale === 'fr' ? template.fr : template.en;
     const existing = byRuleId.get(template.id);
     if (existing) {
       existing.count += occ.count;
@@ -136,7 +128,7 @@ export function deriveRecommendedRules(
         id: template.id,
         category: occ.category,
         count: occ.count,
-        text,
+        text: template.text,
       });
     }
   }
@@ -149,35 +141,4 @@ export function deriveRecommendedRules(
       }
       return a.id.localeCompare(b.id);
     });
-}
-
-/**
- * Returns the number of derived rules that have not yet been synced into AGENTS.md.
- */
-export function getPendingRuleCount(
-  state: RuleTrackerState,
-  locale: TrackerLocale,
-  threshold: number = 2,
-): number {
-  const syncedSet = new Set(state.syncedRuleIds);
-  const derived = deriveRecommendedRules(state, locale, threshold);
-  return derived.filter((rule) => !syncedSet.has(rule.id)).length;
-}
-
-/**
- * Marks the provided rules as synced in the tracker state.
- */
-export function markRulesSynced(
-  state: RuleTrackerState,
-  rules: readonly RecommendedRule[],
-): RuleTrackerState {
-  const merged = new Set(state.syncedRuleIds);
-  for (const rule of rules) {
-    merged.add(rule.id);
-  }
-  return {
-    version: 1,
-    occurrences: { ...state.occurrences },
-    syncedRuleIds: Array.from(merged).sort(),
-  };
 }

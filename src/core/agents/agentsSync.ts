@@ -1,5 +1,5 @@
 import type { DetectedWorkspaceStacks, StackId } from '../stacks/stackRegistry';
-import type { RecommendedRule, TrackerLocale } from './ruleTracker';
+import type { RecommendedRule } from './ruleTracker';
 
 export const VIBEGUARD_START_MARKER = '<!-- VIBEGUARD:START -->';
 export const VIBEGUARD_END_MARKER = '<!-- VIBEGUARD:END -->';
@@ -166,49 +166,35 @@ export function detectProjectContextFromPackageJson(
  */
 export function buildManagedSection(
   rules: readonly RecommendedRule[],
-  locale: TrackerLocale,
   context?: ProjectContext,
   dateIso?: string,
 ): string {
   const dateStr = dateIso ?? new Date().toISOString().slice(0, 10);
-  const lines: string[] = [VIBEGUARD_START_MARKER];
-
-  if (locale === 'fr') {
-    lines.push('## VibeGuard — Règles apprises du projet');
-    lines.push('');
-    lines.push(`_Dernière mise à jour : ${dateStr}_`);
-  } else {
-    lines.push('## VibeGuard — Learned Project Rules');
-    lines.push('');
-    lines.push(`_Last updated: ${dateStr}_`);
-  }
+  const lines: string[] = [
+    VIBEGUARD_START_MARKER,
+    '## VibeGuard — Learned Project Rules',
+    '',
+    `_Last updated: ${dateStr}_`,
+  ];
 
   if (context && (context.stackLabels.length > 0 || context.validationCommands.length > 0)) {
     lines.push('');
     if (context.stackLabels.length > 0) {
-      const label = locale === 'fr' ? 'Stack détectée' : 'Detected stack';
-      lines.push(`- **${label}:** ${context.stackLabels.join(', ')}`);
+      lines.push(`- **Detected stack:** ${context.stackLabels.join(', ')}`);
     }
     if (context.validationCommands.length > 0) {
-      const label = locale === 'fr' ? 'Commandes de validation' : 'Validation commands';
       const formatted = context.validationCommands.map((cmd) => `\`${cmd}\``).join(', ');
-      lines.push(`- **${label}:** ${formatted}`);
+      lines.push(`- **Validation commands:** ${formatted}`);
     }
   }
 
   lines.push('');
   lines.push(
-    locale === 'fr'
-      ? '- **Conventional Commits :** Préfixez toujours vos messages de commit avec `feat:`, `fix:`, `refactor:`, `docs:` ou `chore:` pour alimenter automatiquement `release-please` et `CHANGELOG.md`.'
-      : '- **Conventional Commits:** Always prefix commit messages with `feat:`, `fix:`, `refactor:`, `docs:`, or `chore:` so `release-please` and `CHANGELOG.md` update automatically.',
+    '- **Conventional Commits:** Always prefix commit messages with `feat:`, `fix:`, `refactor:`, `docs:`, or `chore:` so `release-please` and `CHANGELOG.md` update automatically.',
   );
 
   if (rules.length === 0) {
-    lines.push(
-      locale === 'fr'
-        ? '- Aucune erreur récurrente détectée pour le moment.'
-        : '- No recurring issues detected yet.',
-    );
+    lines.push('- No recurring issues detected yet.');
   } else {
     for (const rule of rules) {
       lines.push(`- ${rule.text} _(x${rule.count})_`);

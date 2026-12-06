@@ -401,37 +401,6 @@ export function parseGhCliHttpOutput(
 }
 
 /**
- * Creates a GitHub REST API transport backed by an IDE OAuth/PAT token via `fetch`.
- */
-export function createFetchGithubTransport(
-  accessToken: string,
-  fetchImpl: typeof fetch = fetch,
-): GithubApiTransport {
-  return {
-    async request(method, endpoint, body) {
-      const response = await fetchImpl(`https://api.github.com${endpoint}`, {
-        method,
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-          'User-Agent': 'VibeGuard-Extension',
-          ...(body ? { 'Content-Type': 'application/json' } : {}),
-        },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(10_000),
-      });
-      const bodyText = await response.text();
-      return {
-        status: response.status,
-        ok: response.ok,
-        bodyText,
-      };
-    },
-  };
-}
-
-/**
  * Creates a GitHub REST API transport backed by the authenticated `gh api` CLI.
  */
 export function createGhCliTransport(workspaceRoot: string): GithubApiTransport {

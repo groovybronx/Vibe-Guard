@@ -2,8 +2,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { setLocale } from '../i18n';
+import { describe, expect, it } from 'vitest';
 import {
   analyzeDocument,
   collectWorkspaceRadarFiles,
@@ -21,12 +20,7 @@ function readFixture(filename: string): string {
 }
 
 describe('Radar rules against fixtures', () => {
-  afterEach(() => {
-    setLocale('en');
-  });
-
   it('detects client-side public env secret exposure at expected lines in clientEnv.bad.ts', () => {
-    setLocale('en');
     const content = readFixture('clientEnv.bad.ts');
     const findings = checkClientEnvExposure({ filePath: 'fixtures/clientEnv.bad.ts', content });
 
@@ -39,19 +33,6 @@ describe('Radar rules against fixtures', () => {
     expect(findings.map((f) => f.range.start.line)).toEqual([1, 2]);
     expect(findings[0]?.riskSummary).toMatch(/^Risk:/);
     expect(findings[0]?.impactSummary).toMatch(/^Impact:/);
-  });
-
-  it('localizes findings in French when locale is fr', () => {
-    setLocale('fr');
-    const content = readFixture('clientEnv.bad.ts');
-    const [firstFinding] = checkClientEnvExposure({
-      filePath: 'fixtures/clientEnv.bad.ts',
-      content,
-    });
-
-    expect(firstFinding).toBeDefined();
-    expect(firstFinding?.riskSummary).toMatch(/^Risque :/);
-    expect(firstFinding?.impactSummary).toMatch(/^Impact :/);
   });
 
   it('returns 0 findings on clientEnv.safe.ts', () => {

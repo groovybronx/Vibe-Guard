@@ -184,13 +184,6 @@ export function buildLaunchConfigForStack(stack: DetectedStack): LaunchConfigFil
 }
 
 /**
- * Checks whether `<workspaceRoot>/.vscode/launch.json` already exists.
- */
-export async function hasLaunchConfig(workspaceRoot: string): Promise<boolean> {
-  return fileExists(path.join(workspaceRoot, '.vscode', 'launch.json'));
-}
-
-/**
  * Writes `.vscode/launch.json` for the detected stack.
  * Refuses to overwrite an existing `launch.json` unless `overwrite` is explicitly true.
  */

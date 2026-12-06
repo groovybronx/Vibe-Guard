@@ -31,7 +31,7 @@ describe('agentsSync', () => {
       }),
     );
 
-    const section = buildManagedSection(SAMPLE_RULES, 'en', context, '2026-12-03');
+    const section = buildManagedSection(SAMPLE_RULES, context, '2026-12-03');
     const merged = mergeAgentsMarkdown(null, section, context);
 
     expect(merged).toContain('# AGENTS.md — demo-app');
@@ -60,13 +60,13 @@ describe('agentsSync', () => {
     ].join('\n');
 
     const context = detectProjectContextFromPackageJson(null, 'demo-app');
-    const section = buildManagedSection(SAMPLE_RULES, 'fr', context, '2026-12-03');
+    const section = buildManagedSection(SAMPLE_RULES, context, '2026-12-03');
     const merged = mergeAgentsMarkdown(existing, section, context);
 
     expect(merged).toContain('# Team Rules\n\n- Always write concise docstrings.');
     expect(merged).toContain('## Manual Footer\n- Do not touch production DB.');
     expect(merged).not.toContain('Old rule');
-    expect(merged).toContain('VibeGuard — Règles apprises du projet');
+    expect(merged).toContain('VibeGuard — Learned Project Rules');
     expect(merged).toContain('Conventional Commits');
     expect(merged).toContain('_(x3)_');
   });
@@ -74,7 +74,7 @@ describe('agentsSync', () => {
   it('appends the managed block at the end when markers are absent without modifying existing lines', () => {
     const existing = '# Custom AGENTS.md\n\n- Keep functions small.';
     const context = detectProjectContextFromPackageJson(null, 'demo-app');
-    const section = buildManagedSection(SAMPLE_RULES, 'en', context, '2026-12-03');
+    const section = buildManagedSection(SAMPLE_RULES, context, '2026-12-03');
     const merged = mergeAgentsMarkdown(existing, section, context);
 
     expect(merged.startsWith('# Custom AGENTS.md\n\n- Keep functions small.\n\n')).toBe(true);
@@ -84,7 +84,7 @@ describe('agentsSync', () => {
 
   it('detects whether sync produces changes via hasSyncChanges', () => {
     const context = detectProjectContextFromPackageJson(null, 'demo-app');
-    const section = buildManagedSection(SAMPLE_RULES, 'en', context, '2026-12-03');
+    const section = buildManagedSection(SAMPLE_RULES, context, '2026-12-03');
     const generated = mergeAgentsMarkdown(null, section, context);
 
     expect(hasSyncChanges(null, generated)).toBe(true);
@@ -152,7 +152,7 @@ describe('agentsSync', () => {
     ].join('\r\n');
 
     const context = detectProjectContextFromPackageJson(null, 'demo-app');
-    const section = buildManagedSection(SAMPLE_RULES, 'en', context, '2026-12-04');
+    const section = buildManagedSection(SAMPLE_RULES, context, '2026-12-04');
     const merged = mergeAgentsMarkdown(existingCrlf, section, context);
 
     expect(merged).toContain('\r\n');
@@ -160,38 +160,26 @@ describe('agentsSync', () => {
     expect(merged).toContain('Never configure wildcard CORS');
   });
 
-  it('ignores managed date-stamp-only differences in hasSyncChanges (EN and FR)', () => {
+  it('ignores managed date-stamp-only differences in hasSyncChanges', () => {
     const context = detectProjectContextFromPackageJson(null, 'demo-app');
 
-    const enDay1 = mergeAgentsMarkdown(
+    const day1 = mergeAgentsMarkdown(
       null,
-      buildManagedSection(SAMPLE_RULES, 'en', context, '2026-12-03'),
+      buildManagedSection(SAMPLE_RULES, context, '2026-12-03'),
       context,
     );
-    const enDay2 = mergeAgentsMarkdown(
-      enDay1,
-      buildManagedSection(SAMPLE_RULES, 'en', context, '2026-12-04'),
+    const day2 = mergeAgentsMarkdown(
+      day1,
+      buildManagedSection(SAMPLE_RULES, context, '2026-12-04'),
       context,
     );
-    expect(hasSyncChanges(enDay1, enDay2)).toBe(false);
-
-    const frDay1 = mergeAgentsMarkdown(
-      null,
-      buildManagedSection(SAMPLE_RULES, 'fr', context, '2026-12-03'),
-      context,
-    );
-    const frDay2 = mergeAgentsMarkdown(
-      frDay1,
-      buildManagedSection(SAMPLE_RULES, 'fr', context, '2026-12-04'),
-      context,
-    );
-    expect(hasSyncChanges(frDay1, frDay2)).toBe(false);
+    expect(hasSyncChanges(day1, day2)).toBe(false);
 
     const changedRules = mergeAgentsMarkdown(
-      enDay1,
-      buildManagedSection([], 'en', context, '2026-12-04'),
+      day1,
+      buildManagedSection([], context, '2026-12-04'),
       context,
     );
-    expect(hasSyncChanges(enDay1, changedRules)).toBe(true);
+    expect(hasSyncChanges(day1, changedRules)).toBe(true);
   });
 });

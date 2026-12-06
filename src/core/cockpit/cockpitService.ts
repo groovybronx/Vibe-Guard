@@ -104,7 +104,6 @@ export interface CockpitActionResult {
 }
 
 const DEFAULT_BLAST_CONFIG: VibeGuardConfig = {
-  language: 'auto',
   blastRadius: {
     warnFiles: 5,
     criticalFiles: 10,
@@ -205,7 +204,7 @@ async function runWorkspaceRadarScan(workspaceRoot: string): Promise<WorkspaceRa
     findingsCount,
     criticalCount,
     sampleWarnings,
-    recommendedRules: deriveRecommendedRules(trackerState, 'en', 2),
+    recommendedRules: deriveRecommendedRules(trackerState, 2),
   };
 }
 
@@ -376,7 +375,6 @@ export async function getCockpitSnapshot(workspaceRoot: string): Promise<Cockpit
   }
 
   const setupCards = buildSetupGuardCards({
-    locale: 'en',
     isGitRepo,
     isEnvIgnored: setupFiles.isEnvIgnored,
     criticalSecretsCount: radarMetrics.criticalSecretsCount,
@@ -531,16 +529,6 @@ export async function executeSetupLefthook(
     writeResult,
     installWarning,
   };
-}
-
-/**
- * Inspects whether Release & Changelog Guard files already exist in a workspace.
- */
-export async function inspectWorkspaceReleaseSetup(
-  workspaceRoot: string,
-): Promise<ReleaseSetupStatus> {
-  const existingPaths = await listExistingReleasePaths(workspaceRoot);
-  return inspectReleaseSetup(existingPaths);
 }
 
 /**
@@ -769,7 +757,7 @@ export async function runCockpitAction(
     );
     const existingRules = extractExistingLearnedRules(existing);
     const mergedRules = mergeLearnedRules(existingRules, radarScan.recommendedRules);
-    const section = buildManagedSection(mergedRules, 'en', context);
+    const section = buildManagedSection(mergedRules, context);
     const nextContent = mergeAgentsMarkdown(existing, section, context);
     if (!hasSyncChanges(existing, nextContent)) {
       return {

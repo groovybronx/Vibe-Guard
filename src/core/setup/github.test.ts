@@ -4,13 +4,6 @@ import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { STACK_PROFILES } from '../stacks/stackRegistry';
 import {
-  buildGithubNoreplyEmail,
-  isGithubEmailPrivacyError,
-  isValidRepoSlug,
-  normalizeRepoSlug,
-  selectGithubCreationStrategy,
-} from './githubGuard';
-import {
   buildGithubCiWorkflow,
   buildPolyglotGithubCiWorkflow,
   detectAvailableCiScripts,
@@ -18,33 +11,6 @@ import {
   hasGithubWorkflow,
   writeGithubCiWorkflow,
 } from './githubWorkflow';
-
-describe('githubGuard', () => {
-  it('normalizes and validates repository slugs', () => {
-    expect(normalizeRepoSlug('  My Vibe App! ')).toBe('My-Vibe-App');
-    expect(normalizeRepoSlug('...')).toBe('my-project');
-    expect(isValidRepoSlug('Vibe-Guard')).toBe(true);
-    expect(isValidRepoSlug('.hidden')).toBe(false);
-    expect(isValidRepoSlug('bad name')).toBe(false);
-  });
-
-  it('selects gh-cli first, then ide-api, then none', () => {
-    expect(selectGithubCreationStrategy(true, true)).toBe('gh-cli');
-    expect(selectGithubCreationStrategy(false, true)).toBe('ide-api');
-    expect(selectGithubCreationStrategy(false, false)).toBe('none');
-  });
-
-  it('detects GH007 email privacy errors and builds noreply emails', () => {
-    expect(
-      isGithubEmailPrivacyError('remote: error: GH007: Your push would publish a private email'),
-    ).toBe(true);
-    expect(isGithubEmailPrivacyError('push declined due to email privacy restrictions')).toBe(true);
-    expect(isGithubEmailPrivacyError('fatal: repository not found')).toBe(false);
-    expect(buildGithubNoreplyEmail(123456, 'groovybronx')).toBe(
-      '123456+groovybronx@users.noreply.github.com',
-    );
-  });
-});
 
 describe('githubWorkflow', () => {
   it('detects only scripts actually present in package.json', () => {

@@ -1,19 +1,18 @@
 <div align="center">
 
-<img src="assets/icon.png" alt="VibeGuard" width="84" height="84" />
+<img src="plugin/assets/logo.svg" alt="VibeGuard" width="84" height="84" />
 
 # VibeGuard
 
-**The active project guardrail, polyglot setup orchestrator, and workflow cockpit for AI-assisted coding.**
+**Start from a vague idea. Ship with pro guardrails.**
 
-Guide AI agents in **Antigravity** (IDE, 2.0, & `agy` CLI) and **VS Code** from an empty folder to production — with `PRD.md` framing, plan-first milestones, industry-standard security tooling, and an isolated Git safety net.
+An **Antigravity native plugin** (IDE, 2.0, & `agy` CLI) that guides AI-assisted projects from an empty folder to production — with `PRD.md` framing, plan-first milestones, polyglot pro tooling, and an isolated Git safety net.
 
 ![Version](https://img.shields.io/badge/version-0.14.1?style=flat-square) <!-- x-release-please-version -->
+![Platform](https://img.shields.io/badge/platform-Antigravity_Plugin-8250df?style=flat-square)
 ![Polyglot](https://img.shields.io/badge/stacks-polyglot-8250df?style=flat-square)
-![Localization](https://img.shields.io/badge/i18n-EN_%7C_FR-8250df?style=flat-square)
-![Architecture](https://img.shields.io/badge/surface-Plugin_%2B_VSIX-8250df?style=flat-square)
 
-[Why VibeGuard](#why-vibeguard) · [Architecture (v2)](#architecture-v2) · [Workflow (Steps 0–4)](#workflow-steps-04) · [Features](#features) · [Installation](#installation) · [Configuration](#configuration) · [Privacy](#privacy-and-performance)
+[Quick Start](#quick-start) · [Why VibeGuard](#why-vibeguard) · [The 5-Step Workflow](#the-5-step-workflow) · [What's Inside](#whats-inside) · [Development](#development) · [Privacy](#privacy-and-performance)
 
 </div>
 
@@ -21,130 +20,122 @@ Guide AI agents in **Antigravity** (IDE, 2.0, & `agy` CLI) and **VS Code** from 
 
 ## Why VibeGuard
 
-AI coding agents can generate code in seconds, but without framing and guardrails a single vague prompt can skip planning, leave a repository unconfigured, or overwrite working code with no clean recovery path.
+AI coding agents can generate an entire app in seconds — but without structure, a single vague prompt can skip planning, leave secrets exposed, or overwrite working code with no clean way back.
 
-VibeGuard acts as an **active project conductor**: instead of reinventing fragile custom scripts, it orchestrates **proven industry tools** (**GitHub Security APIs**, **Lefthook**, **Gitleaks**, native linters/formatters, **`release-please`**) and **native Antigravity primitives** (Hooks, Skills, `/plan`, MCP App) — backed by an invisible Git safety net.
+VibeGuard acts as your **active project conductor** inside Antigravity. Instead of reinventing fragile custom scripts, it orchestrates **proven industry tools** (**GitHub Security APIs**, **Lefthook**, **Gitleaks**, native stack linters, **`release-please`**) and **native Antigravity primitives** (Lifecycle Hooks, Skills, `/plan`, MCP App Cockpit) — backed by an invisible Git safety net.
 
-| Problem                                                     | How VibeGuard solves it                                                                                                        |
+| Without guardrails                                          | With VibeGuard                                                                                                                 |
 | :---------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
-| Starting from a vague idea with no structure                | **PRD Compass & Kickoff** (`vibeguard-kickoff` / `vibeguard-milestone`) frames `PRD.md`, `ARCHITECTURE.md`, and `/plan`        |
-| Missing `.gitignore`, `.editorconfig`, or secret hooks      | **Polyglot Setup Guard** configures stack-aware tooling, **Lefthook**, and **Gitleaks** in 1 click                             |
-| An agent overwrites 15 files with no clean backup           | **Isolated Git Snapshots** (`refs/vibeguard/snapshots/*`) & **1-Click Rollback** without polluting `main`                      |
-| Hardcoded API keys or client-exposed environment variables  | **Gitleaks** (`pre-commit`) + **GitHub Secret Scanning & Push Protection** + **Client Env Radar** (`NEXT_PUBLIC_*` / `VITE_*`) |
-| A broken `useEffect` triggers an infinite API billing loop  | **Cost Loop Radar** flags runaway `useEffect` fetch and AI SDK calls locally on save                                           |
+| Jumping straight into code from a vague prompt              | **Kickoff & Plan-First** (`vibeguard-kickoff`, `vibeguard-milestone`) frames `PRD.md`, `ARCHITECTURE.md`, and `/plan` first    |
+| Missing `.gitignore`, `.editorconfig`, or pre-commit checks | **Polyglot Setup Guard** configures stack-aware tooling, **Lefthook**, and **Gitleaks** in 1 click                             |
+| An agent overwrites 15 files with no backup                 | **Isolated Git Snapshots** (`refs/vibeguard/snapshots/*`) & **1-Click Rollback** without polluting `main`                      |
+| Hardcoded API keys or client-exposed env vars               | **Gitleaks** (`pre-commit`) + **GitHub Secret Scanning & Push Protection** + **Client Env Radar** (`NEXT_PUBLIC_*` / `VITE_*`) |
+| A broken `useEffect` triggers an infinite API billing loop  | **Cost Loop Radar** flags runaway `useEffect` fetch and AI SDK calls before you ship                                           |
 | `PRD.md`, `README.md`, and `AGENTS.md` drifting out of sync | **Doc Health Compass**, **`Stop` Hook** reminders, and automatic **`AGENTS.md` Rule Sync**                                     |
 
 ---
 
-## Architecture (v2)
+## Quick Start
 
-VibeGuard v2 combines two complementary surfaces powered by a shared, pure-TypeScript core (`src/core/`, zero `vscode` imports):
+VibeGuard is distributed as a self-contained **Antigravity Plugin** (`plugin/`) compatible with **Antigravity IDE**, **Antigravity 2.0**, and **`agy` CLI**.
 
-1. **Antigravity Native Plugin (`plugin/`)**:
-   - **MCP App Cockpit (`vibeguard_cockpit`)**: Interactive `aux_pane` / `global` dashboard displaying project phase (`empty-folder`, `needs-kickoff`, `needs-setup`, `in-progress`, `ready-for-release`), detected stack(s), `PRD.md` progress, Git Safety Net (Snapshot / Rollback), and 1-click Setup Guard actions.
-   - **Lifecycle Hooks (`plugin/hooks.json`)**:
-     - `SessionStart`: Injects workspace phase, detected stack, and `PRD.md` / active `plan.md` progress into the session context.
-     - `PreToolUse`: Non-blocking `PRD.md` / `plan.md` reminder before writing application code, `main` branch protection when `origin` is configured, `git push --force` protection on `main`, and automatic Git snapshots before edit waves.
-     - `Stop`: End-of-turn check running Radar on modified files and reminding to run tests/lint and keep `PRD.md` / `plan.md`, `README.md`, and `AGENTS.md` synchronized.
-   - **Skills & Rules (`plugin/skills/`, `plugin/rules/AGENTS.md`)**: Progressive `vibeguard-kickoff`, `vibeguard-milestone`, `vibeguard-git-flow`, and `vibeguard-security-review` skills.
+### Option 1: Install from GitHub Releases (Recommended)
 
-2. **IDE Extension (`.vsix` for Antigravity & VS Code)**:
-   - Real-time **Radar** inline diagnostics (`clientEnvExposure` and `costLoops`).
-   - Status bar **Blast Radius** gauge (`normal`, `warning`, `critical`) tracking modified files, deleted lines, and sensitive paths.
-   - Sidebar **Setup Guard** (accordion cards) and **Radar** views, F5 `launch.json` generation, and `AGENTS.md` rule sync.
+1. Download and extract `vibeguard-plugin-*.zip` from the [**Releases**](../../releases) page.
+2. Point Antigravity (IDE, 2.0, or `agy` CLI) to the extracted `plugin/` directory (containing `plugin.json`, `hooks.json`, `mcp_config.json`, `rules/`, `skills/`, and `dist/`).
 
-3. **Web Cockpit Preview Server (`src/web/`)**:
-   - Local HTTP preview server (`npm run dev` / `npm start`, bundled as `dist/web-server.cjs`) exposing the unified Cockpit UI and Radar scan API in a browser.
+### Option 2: Build from Source
 
----
+```bash
+git clone https://github.com/groovybronx/Vibe-Guard.git
+cd Vibe-Guard
+npm ci
+npm run build
+```
 
-## Workflow (Steps 0–4)
+Then load the local `./plugin` directory in Antigravity.
 
-VibeGuard guides projects progressively from an empty folder to production:
+### First Prompts to Try
 
-- **Step 0 — Empty Folder**: Initializes `git init -b main`, `.editorconfig`, a base `.gitignore`, and a starter `AGENTS.md`.
-- **Step 1 — Vague Idea → Framing**: Runs `vibeguard-kickoff` to produce `PRD.md` (with `[ ]` milestones), `ARCHITECTURE.md`, and `README.md` before writing application code.
-- **Step 2 — Stack Detected → Pro Essentials**: Generates a stack-aware `.gitignore` via GitHub's official templates API (guaranteeing `.env*` protection), `.vscode/settings.json` (`formatOnSave`), `.vscode/extensions.json`, **Lefthook** (`gitleaks protect --staged`, staged lint/format, Conventional Commits `commit-msg`), F5 `launch.json`, GitHub Actions CI, and `release-please`.
-- **Step 3 — Iterative Build (Plan-First)**: Enforces `/plan` before each `PRD.md` milestone via `vibeguard-milestone`, backed by isolated Auto-Snapshots, Blast Radius monitoring, focused Radar diagnostics, and `Stop` hook verification.
-- **Step 4 — Secure GitHub Release**: Creates or configures Public or Private GitHub repositories via REST API with **Secret Scanning + Push Protection**, **Dependabot Alerts & Security Updates** (+ `.github/dependabot.yml`), **CodeQL Default Setup**, and **Repository Rulesets**, backed by **Setup Guard** checks and `vibeguard-security-review`.
+Once the plugin is loaded, try any of its built-in prompts:
+
+- `"Open the VibeGuard Cockpit for this project"`
+- `"Frame this project idea with vibeguard-kickoff before coding"`
+- `"Plan the next PRD.md milestone with /plan"`
 
 ---
 
-## Features
+## The 5-Step Workflow
 
-VibeGuard follows a **zero-noise** principle: setup actions surface only when something is missing and disappear once your project is configured.
+VibeGuard adapts to your project's current state using a **zero-noise** principle: setup actions only appear when something is missing and disappear once configured.
 
-### PRD Compass & Agent Workflow
+1. **Step 0 — Empty Folder**: Initializes `git init -b main`, `.editorconfig`, a starter `.gitignore`, and `AGENTS.md`.
+2. **Step 1 — Vague Idea → Framing**: Guides you through `vibeguard-kickoff` to produce `PRD.md` (with `[ ]` milestones), `ARCHITECTURE.md`, `README.md`, and `AGENTS.md` before writing application code.
+3. **Step 2 — Stack Detected → Pro Essentials**: Generates a stack-aware `.gitignore` via GitHub's official templates API (always protecting `.env*`), editor quality defaults, **Lefthook** (`gitleaks protect --staged`, staged lint/format, Conventional Commits `commit-msg`), debug config, GitHub Actions CI, and `release-please`.
+4. **Step 3 — Iterative Build (Plan-First)**: Encourages `/plan` before each milestone via `vibeguard-milestone`, backed by isolated Auto-Snapshots, Blast Radius monitoring, focused Radar scans, and end-of-turn `Stop` checks.
+5. **Step 4 — Secure GitHub Release**: Configures Public or Private GitHub repositories via REST API with **Secret Scanning + Push Protection**, **Dependabot Alerts & Security Updates** (+ `.github/dependabot.yml`), **CodeQL Default Setup**, and **Repository Rulesets**, paired with `vibeguard-security-review`.
 
-- **Project Phase & Doc Health Engine**: Evaluates `PRD.md` milestones (`[x]` / `[ ]`), `ARCHITECTURE.md`, `README.md`, `AGENTS.md`, Git state, `.editorconfig`, and `lefthook.yml`.
-- **Plan-First Guardrails**: Encourages `/plan` before implementing milestones and keeps `PRD.md` checkboxes aligned with actual progress.
+---
 
-### Polyglot Setup Guard
+## What's Inside
+
+### 1. MCP App Cockpit (`vibeguard_cockpit`)
+
+Served over stdio by `plugin/mcp_config.json` (`plugin/dist/mcp-server.cjs`) and rendered as a self-contained MCP App (`plugin/dist/cockpit-app.html`) in Antigravity's `aux_pane` or `global` view:
+
+- **Project Compass**: Live phase (`empty-folder`, `needs-kickoff`, `needs-setup`, `in-progress`, `ready-for-release`), detected stack(s), and `PRD.md` / `docs/plan/` progress.
+- **Git Safety Net**: Real-time **Blast Radius** status, isolated snapshots, and 1-click rollback.
+- **1-Click Setup Guard**: Run `initGit`, `protectEnv`, `applyQuality`, `setupLefthook`, `setupCi`, `setupRelease`, `setupDebug`, `syncAgents`, `githubSecurity`, and `scanRadar` directly from the Cockpit.
+
+### 2. Lifecycle Hooks (`plugin/hooks.json`)
+
+Executed by `plugin/dist/hook-runner.cjs`:
+
+- **`SessionStart`**: Injects workspace phase, detected stack(s), and `PRD.md` / active `plan.md` progress into the agent's context.
+- **`PreToolUse`**: Non-blocking `PRD.md` / `plan.md` reminder before writing application code, `main` branch protection when `origin` is configured, `git push --force` protection on `main`, and automatic isolated Git snapshots before edit waves.
+- **`Stop`**: End-of-turn check running Radar on modified files and reminding to verify tests/lint and keep `PRD.md` / `plan.md`, `README.md`, and `AGENTS.md` in sync.
+
+### 3. Skills & Rules (`plugin/skills/`, `plugin/rules/AGENTS.md`)
+
+- **`vibeguard-kickoff`**: Turn a vague idea into `PRD.md`, `ARCHITECTURE.md`, `README.md`, and `AGENTS.md`.
+- **`vibeguard-milestone`**: Plan-first execution for features, refactors, and fixes.
+- **`vibeguard-git-flow`**: Clean branching, Conventional Commits, Squash & Merge, and safe local resynchronization.
+- **`vibeguard-security-review`**: Structured pre-PR / pre-production security audit.
+
+### 4. Polyglot Setup, Git Safety Net & Focused Radar
 
 - **Extensible Stack Registry (`StackProfile`)**: Auto-detects **Node.js / TypeScript**, **Python**, **Go**, **Rust**, **PHP**, **Dart / Flutter**, **.NET**, **Java / Kotlin**, and generic workspaces.
-- **Workspace Quality & Git Hooks**: Generates `.editorconfig`, `.gitignore`, `.vscode/settings.json`, `.vscode/extensions.json`, and `lefthook.yml` with **Gitleaks** and native linters/formatters — detecting missing binaries and degrading gracefully so `git commit` never breaks.
-- **GitHub Security & Release Guard**: Configures GitHub security features via REST API (transparently handling GitHub Free limits on private repos), polyglot CI workflows, and `release-please`.
-
-### Git Safety Net & Focused Radar
-
-- **Isolated Snapshots & 1-Click Rollback**: Stores manual and automatic snapshots under `refs/vibeguard/snapshots/*` (zero commit spam on `main`), prunes old `auto` snapshots while preserving `manual` and `pre-rollback-backup` refs, and confirms impacted files before restoring.
-- **Focused VibeCoding Radar**: Complements Gitleaks, native linters, and CodeQL by catching real-time vibecoding traps on save:
+- **Graceful External Tooling**: Configures **Lefthook** + **Gitleaks** and native linters/formatters while detecting missing binaries so `git commit` never breaks.
+- **Isolated Snapshots**: Stores manual and automatic snapshots under `refs/vibeguard/snapshots/*` (zero commit spam on `main`), prunes old `auto` snapshots while preserving `manual` and `pre-rollback-backup` refs, and confirms impacted files before restoring.
+- **Focused VibeCoding Radar**: Complements Gitleaks, native linters, and CodeQL by catching real-time vibecoding traps:
   - `clientEnvExposure`: Secret-like environment variables exposed to client bundles (`NEXT_PUBLIC_*`, `VITE_*`).
   - `costLoops`: Runaway `useEffect` fetch or AI SDK calls missing proper dependency arrays.
 - **`AGENTS.md` Rule Sync**: Safely merges learned rules into `AGENTS.md` inside `<!-- VIBEGUARD:START/END -->` markers without overwriting manual instructions.
 
 ---
 
-## Installation
+## Development
 
-### Build from Source (Plugin + IDE Extension)
+### Repository Layout
+
+```text
+plugin/       # Distributable Antigravity Plugin (plugin.json, hooks.json, mcp_config.json, rules/, skills/, dist/)
+src/
+├── core/     # 100% pure TypeScript business logic (stacks, git, github, setup, radar, docs, cockpit, plugin)
+└── plugin/   # Antigravity Plugin runtime (hookRunner.ts, stdio mcpServer.ts, MCP App frontend)
+```
+
+### Verification
 
 ```bash
-git clone https://github.com/groovybronx/Vibe-Guard.git
-cd Vibe-Guard
 npm ci
 npm run typecheck
 npm run lint
 npm test
 npm run build
-npm run package
 ```
 
-- `npm run build` bundles:
-  - `dist/extension.js` (IDE extension)
-  - `plugin/dist/hook-runner.cjs` (Antigravity lifecycle hooks)
-  - `plugin/dist/mcp-server.cjs` and the bundled MCP App Cockpit UI (`scripts/build-mcp-app.mjs`)
-  - `dist/web-server.cjs` (local Web Cockpit preview server, runnable via `npm run dev` or `npm start`)
-- `npm run package` locally builds the optional `vibeguard-antigravity-*.vsix` IDE extension package (not published on GitHub Releases).
-
-### Antigravity Native Plugin (`plugin/`)
-
-1. Download and extract `vibeguard-plugin-*.zip` from the [**Releases**](../../releases) page (or run `npm run build` from source).
-2. Point Antigravity (IDE, 2.0, or `agy` CLI) to the extracted `plugin/` directory (containing `plugin.json`, `hooks.json`, `mcp_config.json`, `rules/`, `skills/`, and `dist/`).
-
-### IDE Extension (`.vsix`, Local Build Only)
-
-1. Complete the [Build from Source](#build-from-source-plugin--ide-extension) steps above (`npm ci` and `npm run build`), then package the extension with `npm run package`.
-2. Open **Antigravity** or **VS Code**, open the Command Palette (`Cmd+Shift+P` / `Ctrl+Shift+P`), and run **`Extensions: Install from VSIX...`** to select the generated `.vsix` file.
-
----
-
-## Configuration
-
-Open Settings (`Cmd+,` / `Ctrl+,`) or click the gear icon in the VibeGuard Dashboard:
-
-| Setting                                      | Default                                                               | Description                                                                |
-| :------------------------------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------------- |
-| `vibeguard.language`                         | `"auto"`                                                              | Switch UI, Radar diagnostics, and prompts between `auto`, `en`, and `fr`.  |
-| `vibeguard.blastRadius.warnFiles`            | `5`                                                                   | Modified file count threshold for `warning` Blast Radius status.           |
-| `vibeguard.blastRadius.criticalFiles`        | `10`                                                                  | Modified file count threshold for `critical` Blast Radius status.          |
-| `vibeguard.blastRadius.warnDeletedLines`     | `250`                                                                 | Deleted line count threshold for `warning` Blast Radius status.            |
-| `vibeguard.blastRadius.criticalDeletedLines` | `500`                                                                 | Deleted line count threshold for `critical` Blast Radius status.           |
-| `vibeguard.sensitivePaths`                   | `["**/.env*", "**/auth/**", "**/migrations/**", "package.json", ...]` | Glob patterns that elevate Blast Radius when modified.                     |
-| `vibeguard.radar.debounceMs`                 | `300`                                                                 | Debounce delay (ms) before running Radar checks on document change.        |
-| `vibeguard.autoSnapshot.enabled`             | `true`                                                                | Enable automatic isolated Git snapshots before agent edit waves.           |
-| `vibeguard.autoSnapshot.cooldownMs`          | `120000`                                                              | Minimum interval (ms) between automatic snapshots.                         |
-| `vibeguard.autoSnapshot.maxRetained`         | `20`                                                                  | Maximum number of `auto` snapshots retained (`manual` & backups are kept). |
+- `npm run build` compiles `plugin/dist/hook-runner.cjs`, `plugin/dist/mcp-server.cjs`, and `plugin/dist/cockpit-app.html` (via `scripts/build-mcp-app.mjs`).
 
 ---
 

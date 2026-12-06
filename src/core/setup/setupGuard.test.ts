@@ -13,7 +13,6 @@ function createAllOkInput(
   overrides: Partial<SetupGuardEvaluationInput> = {},
 ): SetupGuardEvaluationInput {
   return {
-    locale: 'en',
     isGitRepo: true,
     isEnvIgnored: true,
     criticalSecretsCount: 0,
@@ -62,7 +61,6 @@ describe('setupGuard', () => {
   it('surfaces granular missing items and targeted install actions', () => {
     const cards = buildSetupGuardCards(
       createAllOkInput({
-        locale: 'fr',
         hasEditorConfig: false,
         hasVscodeSettings: true,
         hasLefthookBinary: false,

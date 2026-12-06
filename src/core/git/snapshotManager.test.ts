@@ -3,7 +3,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { setLocale } from '../i18n';
 import { GitClient } from './gitClient';
 import { SnapshotManager } from './snapshotManager';
 
@@ -13,7 +12,6 @@ describe('SnapshotManager', () => {
   let manager: SnapshotManager;
 
   beforeEach(() => {
-    setLocale('en');
     tempDir = mkdtempSync(path.join(os.tmpdir(), 'vibeguard-snap-'));
     execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
     execFileSync('git', ['config', 'user.email', 'test@vibeguard.dev'], { cwd: tempDir });
