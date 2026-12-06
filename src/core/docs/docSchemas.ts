@@ -1,6 +1,3 @@
-import * as path from 'node:path';
-import { fileExists, isPathWithinDirectory } from '../fs/fsHelpers';
-
 export type SchemaDocKind =
   'PRD.md' | 'plan.md' | 'ARCHITECTURE.md' | 'README.md' | 'AGENTS.md' | 'CHANGELOG.md';
 
@@ -27,8 +24,9 @@ const LEVEL_2_HEADING_REGEX = /^##\s+(.+)$/;
 const HEADING_2_OR_3_REGEX = /^#{2,3}\s+(.+)$/;
 const ANY_CHECKBOX_REGEX = /^\s*[-*]\s+\[[ xX]\]\s+.+$/;
 const UNCHECKED_CHECKBOX_REGEX = /^\s*[-*]\s+\[\s\]\s+.+$/;
+const PLACEHOLDER_LINE_REGEX = /^(?:#+\s*)?(?:TODO|TBD|WIP|\.{3})$/i;
 const BACKLOG_POLLUTION_HEADING_REGEX =
-  /bug\s*fix|bugfix|hotfix|audit|remediation|maintenance\s*backlog|\bpr\s*#?\d+|review\s*feedback|tech(?:nical)?\s*debt|changelog|patch\s*log/i;
+  /bug\s*fix|bugfix|hotfix|(?:code|security|qa)\s*audit|audit\s*(?:remediation|fix|fixes|finding|findings|backlog)|remediation|maintenance\s*backlog|\bpr\s*#?\d+|review\s*feedback|tech(?:nical)?\s*debt|changelog|patch\s*log/i;
 
 const DOC_SCHEMAS: Record<SchemaDocKind, DocSchemaDefinition> = {
   'PRD.md': {
@@ -114,69 +112,6 @@ const DOC_SCHEMAS: Record<SchemaDocKind, DocSchemaDefinition> = {
   },
 };
 
-const KNOWN_WORKSPACE_ROOTS = new Set([
-  'src',
-  'app',
-  'lib',
-  'pkg',
-  'cmd',
-  'internal',
-  'packages',
-  'plugin',
-  'plugins',
-  'scripts',
-  'docs',
-  'tests',
-  'test',
-  'fixtures',
-  '.github',
-  '.vscode',
-]);
-
-const RECOGNIZED_FILE_EXTENSIONS = new Set([
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.py',
-  '.go',
-  '.rs',
-  '.md',
-  '.json',
-  '.yml',
-  '.yaml',
-  '.toml',
-  '.html',
-  '.css',
-  '.sql',
-]);
-
-const NON_PATH_PREFIXES = new Set([
-  'text',
-  'application',
-  'image',
-  'audio',
-  'video',
-  'font',
-  'node',
-  'v1',
-  'v2',
-]);
-
-const GENERATED_BUILD_SEGMENTS = new Set([
-  'dist',
-  'build',
-  '.next',
-  'out',
-  'target',
-  'coverage',
-  'node_modules',
-]);
-
-const MAX_PATH_CANDIDATES = 50;
-
 /**
  * Strips fenced Markdown code blocks (``` or ~~~) while preserving outer lines.
  */
@@ -211,6 +146,29 @@ export function stripFencedCodeBlocks(markdown: string): string[] {
 }
 
 /**
+ * Strips single-line and multi-line HTML comments (`<!-- ... -->`) in linear time
+ * without regular expressions so multi-line comment blocks are handled safely.
+ */
+function stripHtmlComments(input: string): string {
+  let out = '';
+  let cursor = 0;
+  while (cursor < input.length) {
+    const start = input.indexOf('<!--', cursor);
+    if (start === -1) {
+      out += input.slice(cursor);
+      break;
+    }
+    out += input.slice(cursor, start);
+    const end = input.indexOf('-->', start + 4);
+    if (end === -1) {
+      break;
+    }
+    cursor = end + 3;
+  }
+  return out;
+}
+
+/**
  * Evaluates whether a documentation file is missing, a bare skeleton, or meaningfully populated.
  */
 export function evaluateDocContentStatus(content: string | null): DocContentStatus {
@@ -218,12 +176,10 @@ export function evaluateDocContentStatus(content: string | null): DocContentStat
     return 'missing';
   }
 
-  const meaningfulLines = content
+  const meaningfulLines = stripHtmlComments(content)
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(
-      (line) => line.length > 0 && !/^(?:#+\s*)?(?:TODO|TBD|WIP|\.\.\.|<!--.*-->)$/i.test(line),
-    );
+    .filter((line) => line.length > 0 && !PLACEHOLDER_LINE_REGEX.test(line));
 
   const totalChars = meaningfulLines.join('').replace(/\s+/g, '').length;
   if (meaningfulLines.length < 3 || totalChars < 40) {
@@ -233,15 +189,13 @@ export function evaluateDocContentStatus(content: string | null): DocContentStat
 }
 
 function hasBacklogPollution(lines: readonly string[], hasActivePlan: boolean): boolean {
-  let currentHeading = '';
   let headingIsBacklog = false;
 
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     const headingMatch = HEADING_2_OR_3_REGEX.exec(trimmed);
     if (headingMatch?.[1]) {
-      currentHeading = headingMatch[1].trim();
-      headingIsBacklog = BACKLOG_POLLUTION_HEADING_REGEX.test(currentHeading);
+      headingIsBacklog = BACKLOG_POLLUTION_HEADING_REGEX.test(headingMatch[1].trim());
       continue;
     }
 
@@ -276,6 +230,7 @@ export function validateDocStructure(
   }
 
   const lines = stripFencedCodeBlocks(content);
+  const strippedContent = lines.join('\n');
   const level2Headings: string[] = [];
   for (const rawLine of lines) {
     const match = LEVEL_2_HEADING_REGEX.exec(rawLine.trim());
@@ -284,21 +239,22 @@ export function validateDocStructure(
     }
   }
 
-  if (level2Headings.length === 0) {
-    return ['missing-section-headings'];
-  }
-
   const warnings: string[] = [];
-  for (const rule of schema.requiredSections) {
-    const found = level2Headings.some((heading) => rule.pattern.test(heading));
-    if (!found) {
-      warnings.push(`missing-section:${rule.id}`);
+  if (level2Headings.length === 0) {
+    warnings.push('missing-section-headings');
+  } else {
+    for (const rule of schema.requiredSections) {
+      const found = level2Headings.some((heading) => rule.pattern.test(heading));
+      if (!found) {
+        warnings.push(`missing-section:${rule.id}`);
+      }
     }
   }
 
   if (
     schema.requireVibeGuardBlock &&
-    (!content.includes('<!-- VIBEGUARD:START -->') || !content.includes('<!-- VIBEGUARD:END -->'))
+    (!strippedContent.includes('<!-- VIBEGUARD:START -->') ||
+      !strippedContent.includes('<!-- VIBEGUARD:END -->'))
   ) {
     warnings.push('missing-vibeguard-block');
   }
@@ -312,164 +268,6 @@ export function validateDocStructure(
   }
 
   return warnings;
-}
-
-function hasGeneratedBuildSegment(candidate: string): boolean {
-  const segments = candidate
-    .replace(/\\/g, '/')
-    .split('/')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-  return segments.some((seg) => GENERATED_BUILD_SEGMENTS.has(seg));
-}
-
-function cleanMarkdownLinkTarget(rawTarget: string): string | null {
-  let target = rawTarget.trim();
-  if (target.startsWith('<') && target.endsWith('>')) {
-    target = target.slice(1, -1).trim();
-  }
-  const titleMatch = /^(\S+)\s+["'(]/.exec(target);
-  if (titleMatch?.[1]) {
-    target = titleMatch[1];
-  }
-  const hashIdx = target.indexOf('#');
-  if (hashIdx !== -1) {
-    target = target.slice(0, hashIdx);
-  }
-  const queryIdx = target.indexOf('?');
-  if (queryIdx !== -1) {
-    target = target.slice(0, queryIdx);
-  }
-  target = target.trim();
-  if (
-    target.length === 0 ||
-    target.startsWith('#') ||
-    /^(?:https?|mailto|file|ui|vscode|data):/i.test(target) ||
-    /[<>{}*?$]/.test(target)
-  ) {
-    return null;
-  }
-  if (hasGeneratedBuildSegment(target)) {
-    return null;
-  }
-  return target;
-}
-
-function isValidInlinePathCandidate(rawToken: string): boolean {
-  const token = rawToken.trim();
-  if (!token.includes('/') || /\s/.test(token)) {
-    return false;
-  }
-  if (/["':*?<>\{\}\[\]|;&]/.test(token) || token.includes('...')) {
-    return false;
-  }
-  if (
-    token.startsWith('/') ||
-    token.startsWith('~') ||
-    token.startsWith('@') ||
-    token.startsWith('-') ||
-    token.startsWith('.env') ||
-    token.startsWith('http') ||
-    token.startsWith('refs/') ||
-    token.startsWith('origin/') ||
-    token.startsWith('feat/') ||
-    token.startsWith('fix/') ||
-    token.startsWith('refactor/') ||
-    token.startsWith('chore/') ||
-    token.startsWith('path/to/') ||
-    /^docs\/plan\/\d{4}/.test(token)
-  ) {
-    return false;
-  }
-  if (hasGeneratedBuildSegment(token)) {
-    return false;
-  }
-
-  if (token.startsWith('./') || token.startsWith('../')) {
-    return true;
-  }
-
-  const normalized = token.replace(/^\.\//, '');
-  const segments = normalized.split('/').filter((s) => s.length > 0);
-  const firstSegment = segments[0] ?? '';
-  if (KNOWN_WORKSPACE_ROOTS.has(firstSegment)) {
-    return true;
-  }
-
-  if (segments.length >= 2 && !NON_PATH_PREFIXES.has(firstSegment.toLowerCase())) {
-    const ext = path.posix.extname(normalized).toLowerCase();
-    return RECOGNIZED_FILE_EXTENSIONS.has(ext);
-  }
-
-  return false;
-}
-
-/**
- * Extracts explicit relative Markdown link targets and inline code workspace paths
- * outside fenced code blocks, excluding URLs, placeholders, globs, and build artifacts.
- */
-export function extractWorkspacePathCandidates(content: string): string[] {
-  const lines = stripFencedCodeBlocks(content);
-  const seen = new Set<string>();
-  const candidates: string[] = [];
-
-  const addCandidate = (value: string): void => {
-    if (!seen.has(value) && candidates.length < MAX_PATH_CANDIDATES) {
-      seen.add(value);
-      candidates.push(value);
-    }
-  };
-
-  for (const line of lines) {
-    const withoutLinks = line.replace(/!?\[[^\]]*\]\(([^)]+)\)/g, (_full, rawTarget: string) => {
-      const cleaned = cleanMarkdownLinkTarget(rawTarget);
-      if (cleaned !== null) {
-        addCandidate(cleaned);
-      }
-      return ' ';
-    });
-
-    const inlineCodeRegex = /`([^`\n]+)`/g;
-    let match: RegExpExecArray | null;
-    while ((match = inlineCodeRegex.exec(withoutLinks)) !== null) {
-      const token = match[1]?.trim() ?? '';
-      if (isValidInlinePathCandidate(token)) {
-        addCandidate(token);
-      }
-    }
-  }
-
-  return candidates;
-}
-
-/**
- * Checks extracted workspace path references from a documentation file and returns
- * `broken-path-ref:<path>` warnings for missing files/directories or traversal attempts.
- */
-export async function findBrokenDocPathRefs(
-  workspaceRoot: string,
-  docRelPath: string,
-  content: string,
-): Promise<string[]> {
-  const candidates = extractWorkspacePathCandidates(content);
-  if (candidates.length === 0) {
-    return [];
-  }
-
-  const docDir = path.dirname(path.resolve(workspaceRoot, docRelPath));
-  const results = await Promise.all(
-    candidates.map(async (ref): Promise<string | null> => {
-      const baseDir = ref.startsWith('./') || ref.startsWith('../') ? docDir : workspaceRoot;
-      const resolved = path.resolve(baseDir, ref);
-      if (!(await isPathWithinDirectory(resolved, workspaceRoot))) {
-        return `broken-path-ref:${ref}`;
-      }
-      const exists = await fileExists(resolved);
-      return exists ? null : `broken-path-ref:${ref}`;
-    }),
-  );
-
-  return results.filter((item): item is string => item !== null);
 }
 
 /**

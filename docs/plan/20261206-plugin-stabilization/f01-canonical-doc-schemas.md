@@ -23,7 +23,8 @@ Upgrade VibeGuard's documentation health validation from a minimal `missing-sect
 
 ### Documentation Engine (`src/core/docs/`)
 
-- **[NEW]** `src/core/docs/docSchemas.ts` — Canonical schemas, `stripFencedCodeBlocks`, `evaluateDocContentStatus`, `validateDocStructure`, `extractWorkspacePathCandidates`, `findBrokenDocPathRefs`, and `formatDocStructureWarnings`.
+- **[NEW]** `src/core/docs/docSchemas.ts` — Canonical schemas, `stripFencedCodeBlocks`, linear `stripHtmlComments`, `evaluateDocContentStatus`, `validateDocStructure`, and `formatDocStructureWarnings`.
+- **[NEW]** `src/core/docs/docPathRefs.ts` — Balanced-parenthesis link parser, `extractWorkspacePathCandidates`, and fault-tolerant `findBrokenDocPathRefs`.
 - **[MODIFY]** `src/core/docs/docHealth.ts` — Integrate `docSchemas.ts`, validate active `plan.md` (`activePlanWarnings`), check broken path refs on ready docs, and aggregate `structureWarningsCount`.
 - **[MODIFY]** `src/core/docs/docHealth.test.ts` — Unit tests for all schemas, backlog pollution, path reference detection, and contract test against `plugin/skills/vibeguard-kickoff/SKILL.md`.
 

@@ -744,7 +744,7 @@ export async function handlePreToolUse(
   if (FILE_MUTATION_TOOLS.has(toolName)) {
     const targetPath = String(args.Path ?? args.TargetFile ?? args.path ?? '');
     if (!isDocumentationOrConfigPath(targetPath)) {
-      const health = await inspectWorkspaceDocHealth(workspaceRoot);
+      const health = await inspectWorkspaceDocHealth(workspaceRoot, { checkBrokenPaths: false });
       const now = options?.now ?? Date.now();
       const cooldownMs = options?.autoSnapshotCooldownMs ?? DEFAULT_COOLDOWN_MS;
       const stateFile =
@@ -860,7 +860,7 @@ export async function handleStop(
       );
     });
     if (!planOrPrdTouched) {
-      const health = await inspectWorkspaceDocHealth(workspaceRoot);
+      const health = await inspectWorkspaceDocHealth(workspaceRoot, { checkBrokenPaths: false });
       if (
         health.docs['PRD.md'].status === 'ready' &&
         health.prdProgress.total > 0 &&

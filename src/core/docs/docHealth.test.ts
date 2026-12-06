@@ -9,7 +9,7 @@ import {
   parsePrdProgress,
   validateDocStructure,
 } from './docHealth';
-import { extractWorkspacePathCandidates, findBrokenDocPathRefs } from './docSchemas';
+import { extractWorkspacePathCandidates, findBrokenDocPathRefs } from './docPathRefs';
 
 describe('docHealth', () => {
   it('parses PRD.md milestones, completion percentage, and next pending task', () => {
@@ -51,6 +51,11 @@ describe('docHealth', () => {
   it('evaluates doc content status as missing, skeleton, or ready', () => {
     expect(evaluateDocContentStatus(null)).toBe('missing');
     expect(evaluateDocContentStatus('# Title\nTODO\n')).toBe('skeleton');
+    expect(
+      evaluateDocContentStatus(
+        '# Title\n<!--\nMulti-line comment with plenty of text that must not count as prose\n-->\nWIP\n',
+      ),
+    ).toBe('skeleton');
     expect(
       evaluateDocContentStatus(
         '# Architecture\n\nThis service uses Node.js and PostgreSQL.\n\n## Modules\n- API layer\n- Core domain\n',
@@ -314,9 +319,15 @@ describe('docHealth', () => {
     expect(
       validateDocStructure(
         'AGENTS.md',
-        '# AGENTS\n\n## 1. Rules\nAlways run tests before shipping.\n',
+        '# AGENTS\n\n## 1. Rules\nAlways run tests before shipping.\n```md\n<!-- VIBEGUARD:START -->\n<!-- VIBEGUARD:END -->\n```\n',
       ),
     ).toEqual(['missing-vibeguard-block']);
+    expect(
+      validateDocStructure(
+        'AGENTS.md',
+        '# AGENTS\n\nAlways run tests and strict type checks before shipping code.\nLine three.\n',
+      ),
+    ).toEqual(['missing-section-headings', 'missing-vibeguard-block']);
   });
 
   it('detects PRD.md backlog pollution without penalizing legacy MVP PRDs', () => {
@@ -348,19 +359,32 @@ describe('docHealth', () => {
       '- [x] Fix crash on empty input',
     ].join('\n');
 
+    const saasAuditLogPrd = [
+      '# PRD',
+      '',
+      '## 1. Problem',
+      'Enterprise compliance visibility.',
+      '',
+      '## 2. Audit Log Feature',
+      '- [ ] Record admin sign-in events',
+    ].join('\n');
+    expect(validateDocStructure('PRD.md', saasAuditLogPrd, { hasActivePlan: false })).toEqual([]);
+
     expect(validateDocStructure('PRD.md', pollutedPrd, { hasActivePlan: false })).toEqual([
       'prd-backlog-pollution',
     ]);
   });
 
   it('extracts workspace path candidates and detects broken path references safely', async () => {
+    const overlongRef = `src/${'a'.repeat(320)}.ts`;
     const sample = [
       '# Architecture',
       '',
-      'See [Core Docs](./src/core/docs/docHealth.ts#L10) and `src/core/fs/fsHelpers.ts`.',
-      'Broken: [Missing](./docs/missing.md) and `src/ide/` and `../../etc/passwd`.',
-      'Ignored: `https://example.com/a/b`, `@modelcontextprotocol/sdk`, `refs/vibeguard/snapshots/*`,',
-      '`feat/demo`, `docs/plan/<YYYYMMDD>-mvp/plan.md`, `dist/hook-runner.cjs`, `text/html`.',
+      'See [Core Docs](./src/core/docs/docHealth.ts#L10), [Guide](./docs/guide(v2).md),',
+      '[Spec](./docs/My%20Spec.md), [Setup](/docs/setup.md), and `src/core/fs/fsHelpers.ts`.',
+      `Broken: [Missing](./docs/missing.md), \`src/ide/\`, \`docs/plan/20261206-gone/plan.md\`, \`../../etc/passwd\`, \`${overlongRef}\`.`,
+      'Ignored: `https://example.com/a/b`, [Call](tel:+3312345), [Git](ssh://git@example.com/r), [Proto](//cdn.example.com/x.js),',
+      '`@modelcontextprotocol/sdk`, `refs/vibeguard/snapshots/*`, `feat/demo`, `docs/plan/<YYYYMMDD>-mvp/plan.md`, `docs/plan/YYYYMMDD-mvp/plan.md`, `dist/hook-runner.cjs`, `text/html`.',
       '',
       '```ts',
       'const insideFence = "src/does/not/exist.ts";',
@@ -369,24 +393,35 @@ describe('docHealth', () => {
 
     expect(extractWorkspacePathCandidates(sample)).toEqual([
       './src/core/docs/docHealth.ts',
+      './docs/guide(v2).md',
+      './docs/My Spec.md',
+      '/docs/setup.md',
       'src/core/fs/fsHelpers.ts',
       './docs/missing.md',
       'src/ide/',
+      'docs/plan/20261206-gone/plan.md',
       '../../etc/passwd',
+      overlongRef,
     ]);
 
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-docpaths-'));
     try {
       await mkdir(path.join(tmpDir, 'src', 'core', 'docs'), { recursive: true });
       await mkdir(path.join(tmpDir, 'src', 'core', 'fs'), { recursive: true });
+      await mkdir(path.join(tmpDir, 'docs'), { recursive: true });
       await writeFile(path.join(tmpDir, 'src', 'core', 'docs', 'docHealth.ts'), '// ok\n', 'utf8');
       await writeFile(path.join(tmpDir, 'src', 'core', 'fs', 'fsHelpers.ts'), '// ok\n', 'utf8');
+      await writeFile(path.join(tmpDir, 'docs', 'guide(v2).md'), '# Guide\n', 'utf8');
+      await writeFile(path.join(tmpDir, 'docs', 'My Spec.md'), '# Spec\n', 'utf8');
+      await writeFile(path.join(tmpDir, 'docs', 'setup.md'), '# Setup\n', 'utf8');
 
       const broken = await findBrokenDocPathRefs(tmpDir, 'ARCHITECTURE.md', sample);
       expect(broken).toEqual([
         'broken-path-ref:./docs/missing.md',
         'broken-path-ref:src/ide/',
+        'broken-path-ref:docs/plan/20261206-gone/plan.md',
         'broken-path-ref:../../etc/passwd',
+        `broken-path-ref:${overlongRef}`,
       ]);
     } finally {
       await rm(tmpDir, { recursive: true, force: true });

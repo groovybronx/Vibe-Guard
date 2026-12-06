@@ -5,10 +5,10 @@ import { GitClient } from '../git/gitClient';
 import { hasLefthookConfig } from '../setup/hooksGuard';
 import { hasWorkspaceQualityBaseline } from '../setup/workspaceQuality';
 import { type DetectedWorkspaceStacks, detectWorkspaceStacks } from '../stacks/stackRegistry';
+import { findBrokenDocPathRefs } from './docPathRefs';
 import {
   type DocContentStatus,
   evaluateDocContentStatus,
-  findBrokenDocPathRefs,
   stripFencedCodeBlocks,
   validateDocStructure,
 } from './docSchemas';
@@ -195,6 +195,7 @@ async function findActivePlan(
  */
 export async function inspectWorkspaceDocHealth(
   workspaceRoot: string,
+  options?: { checkBrokenPaths?: boolean },
 ): Promise<WorkspaceDocHealth> {
   const docNames: readonly TrackedDocFileName[] = [
     'PRD.md',
@@ -214,19 +215,22 @@ export async function inspectWorkspaceDocHealth(
       findActivePlan(workspaceRoot),
     ]);
 
-  const brokenPathLists = await Promise.all(
-    docNames.map(async (fileName, index): Promise<string[]> => {
-      const content = docContents[index] ?? null;
-      if (
-        content === null ||
-        fileName === 'CHANGELOG.md' ||
-        evaluateDocContentStatus(content) !== 'ready'
-      ) {
-        return [];
-      }
-      return findBrokenDocPathRefs(workspaceRoot, fileName, content);
-    }),
-  );
+  const checkBrokenPaths = options?.checkBrokenPaths !== false;
+  const brokenPathLists = checkBrokenPaths
+    ? await Promise.all(
+        docNames.map(async (fileName, index): Promise<string[]> => {
+          const content = docContents[index] ?? null;
+          if (
+            content === null ||
+            fileName === 'CHANGELOG.md' ||
+            evaluateDocContentStatus(content) !== 'ready'
+          ) {
+            return [];
+          }
+          return findBrokenDocPathRefs(workspaceRoot, fileName, content);
+        }),
+      )
+    : docNames.map(() => [] as string[]);
 
   const docs = {} as Record<TrackedDocFileName, DocFileHealth>;
   let structureWarningsCount = 0;
