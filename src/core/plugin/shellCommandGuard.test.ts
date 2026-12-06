@@ -75,6 +75,9 @@ describe('shellCommandGuard', () => {
     expect(isDestructiveShellCommand('find . -exec rm -rf .git \\;')).not.toBeNull();
     expect(isDestructiveShellCommand('find . -execdir rm -rf .git +')).not.toBeNull();
     expect(isDestructiveShellCommand('find . -ok git reset --hard \\;')).not.toBeNull();
+    expect(isDestructiveShellCommand('find . -name .git -exec rm -rf {} \\;')).not.toBeNull();
+    expect(isDestructiveShellCommand('find . -exec rm -rf {} \\;')).not.toBeNull();
+    expect(isDestructiveShellCommand('find / -maxdepth 1 -exec rm -rf {} \\;')).not.toBeNull();
   });
 
   it('allows safe commands and ignores quoted text false positives', () => {
@@ -115,6 +118,7 @@ describe('shellCommandGuard', () => {
     expect(isDestructiveShellCommand('npm test 2>&1')).toBeNull();
     expect(isDestructiveShellCommand('echo ok >/dev/null 2>&1')).toBeNull();
     expect(isDestructiveShellCommand("find . -name '*.ts' -exec echo {} \\;")).toBeNull();
+    expect(isDestructiveShellCommand("find . -name '*.tmp' -exec rm -rf {} \\;")).toBeNull();
 
     expect(isDestructiveShellCommand('git commit -m "docs: warn; rm -rf .git"')).toBeNull();
     expect(isDestructiveShellCommand('rg "git reset --hard|rm -rf .git"')).toBeNull();

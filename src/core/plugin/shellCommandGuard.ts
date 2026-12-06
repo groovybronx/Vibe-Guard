@@ -31,6 +31,7 @@ const MAGIC_WORKTREE_REST_TARGETS = new Set([
 const SHELL_CONTROL_KEYWORDS = flagSet('if then else elif do while until !');
 const SHELL_INTERPRETERS = flagSet('sh bash zsh dash ksh ash');
 const FIND_EXEC_FLAGS = flagSet('-exec -execdir -ok -okdir');
+const FIND_NAME_FILTER_FLAGS = flagSet('-name -iname -path -wholename -ipath -iwholename');
 
 const CATASTROPHIC_LITERAL_RM_TARGETS = flagSet('/ ~ ~/ $HOME $HOME/ ${HOME} ${HOME}/');
 const ROOT_HOME_GLOB_PREFIXES = ['/', '~/', '$HOME/', '${HOME}/'] as const;
@@ -52,6 +53,10 @@ const WRAPPER_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
 function stripGroupingChars(tokens: readonly ShellToken[]): ShellToken[] {
   const cleaned: ShellToken[] = [];
   for (const raw of tokens) {
+    if (raw.value.includes('{}')) {
+      cleaned.push(raw);
+      continue;
+    }
     const stripped = raw.value.replace(/^[({]+/, '').replace(/[)}]+$/, '');
     if (stripped.length > 0) {
       cleaned.push({ value: stripped, hasUnquotedGlob: raw.hasUnquotedGlob });
@@ -366,11 +371,48 @@ function inspectGitArgs(rawArgs: readonly ShellToken[]): string | null {
   return null;
 }
 
+function collectFindPlaceholderCandidates(prefixTokens: readonly ShellToken[]): ShellToken[] {
+  const candidates: ShellToken[] = [];
+  let hasRestrictiveFilter = false;
+  let hasFileOnlyType = false;
+
+  for (let i = 0; i < prefixTokens.length; i += 1) {
+    const val = prefixTokens[i]?.value ?? '';
+    if (FIND_NAME_FILTER_FLAGS.has(val)) {
+      hasRestrictiveFilter = true;
+      const pattern = (prefixTokens[i + 1]?.value ?? '').toLowerCase();
+      if (pattern.includes('.git') || pattern === '*' || pattern === '.*') {
+        candidates.push({ value: '.git', hasUnquotedGlob: false });
+      }
+      i += 1;
+      continue;
+    }
+    if (val === '-type' && prefixTokens[i + 1]?.value === 'f') {
+      hasFileOnlyType = true;
+      i += 1;
+      continue;
+    }
+    if (isGitDirectoryTarget(val)) {
+      candidates.push({ value: '.git', hasUnquotedGlob: false });
+    } else if (
+      CATASTROPHIC_LITERAL_RM_TARGETS.has(val.replace(/\\/g, '/').replace(/\/{2,}/g, '/'))
+    ) {
+      candidates.push(prefixTokens[i]!);
+    }
+  }
+
+  if (!hasRestrictiveFilter && !hasFileOnlyType) {
+    candidates.push({ value: '.git', hasUnquotedGlob: false });
+  }
+  return candidates;
+}
+
 function inspectFindArgs(args: readonly ShellToken[], depth: number): string | null {
   if (depth > MAX_RECURSION_DEPTH) return null;
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i]?.value ?? '';
     if (!FIND_EXEC_FLAGS.has(flag)) continue;
+    const prefixTokens = args.slice(0, i);
     const execTokens: ShellToken[] = [];
     let j = i + 1;
     while (j < args.length) {
@@ -382,6 +424,21 @@ function inspectFindArgs(args: readonly ShellToken[], depth: number): string | n
     if (execTokens.length > 0) {
       const nestedReason = inspectTokensForDestructiveCommand(execTokens, depth + 1);
       if (nestedReason) return nestedReason;
+
+      if (execTokens.some((tok) => tok.value.includes('{}'))) {
+        for (const candidate of collectFindPlaceholderCandidates(prefixTokens)) {
+          const substituted = execTokens.map((tok) =>
+            tok.value.includes('{}')
+              ? {
+                  value: tok.value.replaceAll('{}', candidate.value),
+                  hasUnquotedGlob: tok.hasUnquotedGlob || candidate.hasUnquotedGlob,
+                }
+              : tok,
+          );
+          const subReason = inspectTokensForDestructiveCommand(substituted, depth + 1);
+          if (subReason) return subReason;
+        }
+      }
     }
     i = j;
   }
