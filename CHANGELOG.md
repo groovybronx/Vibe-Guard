@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.16.0...vibeguard-antigravity-v0.17.0) (2026-12-06)
+
+
+### Features
+
+* harden and modularize lifecycle hooks (F03) ([#33](https://github.com/groovybronx/Vibe-Guard/issues/33)) ([81eb7d9](https://github.com/groovybronx/Vibe-Guard/commit/81eb7d92e2ded900d2398094f3f0497183995a34))
+
+
+### Bug Fixes
+
+* address Qodo review findings on F03 lifecycle hooks ([#35](https://github.com/groovybronx/Vibe-Guard/issues/35)) ([c61faf5](https://github.com/groovybronx/Vibe-Guard/commit/c61faf5ad7319b2ef3764d6f331ba6913e7f9b40))
+
 ## [0.16.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.15.0...vibeguard-antigravity-v0.16.0) (2026-12-06)
 
 
