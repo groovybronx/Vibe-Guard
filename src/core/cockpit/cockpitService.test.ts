@@ -1,9 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getCockpitSnapshot, runCockpitAction } from './cockpitService';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as radarAnalyzer from '../radar/analyzer';
+import {
+  getCockpitSnapshot,
+  invalidateWorkspaceRadarCache,
+  runCockpitAction,
+} from './cockpitService';
 
 describe('cockpitService', () => {
   let tempDir: string;
@@ -245,6 +250,50 @@ describe('cockpitService', () => {
     } finally {
       chmodSync(unreadablePath, 0o644);
       rmSync(isolatedDir, { recursive: true, force: true });
+    }
+  });
+
+  it('caches Radar scans for 30s and avoids duplicate scans in scanRadar', async () => {
+    invalidateWorkspaceRadarCache();
+    writeFileSync(
+      path.join(tempDir, 'leak.ts'),
+      'export const k = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+      'utf8',
+    );
+    const spy = vi.spyOn(radarAnalyzer, 'collectWorkspaceRadarFiles');
+    try {
+      await getCockpitSnapshot(tempDir);
+      await getCockpitSnapshot(tempDir);
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      invalidateWorkspaceRadarCache(tempDir);
+      const res = await runCockpitAction(tempDir, 'scanRadar');
+      expect(res.ok).toBe(true);
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+      invalidateWorkspaceRadarCache();
+    }
+  });
+
+  it('skips symlinks pointing outside the workspace during scanRadar', async () => {
+    invalidateWorkspaceRadarCache();
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'vg-radar-ext-'));
+    try {
+      const extSecret = path.join(outsideDir, 'ext-leak.ts');
+      writeFileSync(
+        extSecret,
+        'export const k = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n',
+        'utf8',
+      );
+      symlinkSync(extSecret, path.join(tempDir, 'linked-leak.ts'));
+
+      const res = await runCockpitAction(tempDir, 'scanRadar');
+      expect(res.ok).toBe(true);
+      expect(res.message).toContain('0 finding(s)');
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+      invalidateWorkspaceRadarCache();
     }
   });
 });

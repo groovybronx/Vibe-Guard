@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import * as path from 'node:path';
-import { fileExists, isEnoentError, readFileIfExists } from '../fs/fsHelpers';
+import { isEnoentError, readFileIfExists } from '../fs/fsHelpers';
+import { GitClient } from '../git/gitClient';
 import { hasLefthookConfig } from '../setup/hooksGuard';
 import { hasWorkspaceQualityBaseline } from '../setup/workspaceQuality';
 import { type DetectedWorkspaceStacks, detectWorkspaceStacks } from '../stacks/stackRegistry';
@@ -279,7 +280,7 @@ export async function inspectWorkspaceDocHealth(
   const [docContents, isGitRepo, hasEditorConfig, hasLefthook, stacks, activePlan] =
     await Promise.all([
       Promise.all(docNames.map((name) => readFileIfExists(path.join(workspaceRoot, name)))),
-      fileExists(path.join(workspaceRoot, '.git')),
+      new GitClient(workspaceRoot).isRepository(),
       hasWorkspaceQualityBaseline(workspaceRoot),
       hasLefthookConfig(workspaceRoot),
       detectWorkspaceStacks(workspaceRoot),

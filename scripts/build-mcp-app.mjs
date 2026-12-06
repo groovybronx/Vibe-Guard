@@ -1,10 +1,13 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { build } from 'esbuild';
 
 async function main() {
   const entry = path.resolve(process.cwd(), 'src/plugin/mcp/app/cockpitApp.ts');
   const outHtml = path.resolve(process.cwd(), 'plugin/dist/cockpit-app.html');
+  const pkgRaw = await readFile(path.resolve(process.cwd(), 'package.json'), 'utf8');
+  const pkg = JSON.parse(pkgRaw);
+  const appVersion = typeof pkg.version === 'string' ? pkg.version : '0.0.0-dev';
 
   const result = await build({
     entryPoints: [entry],
@@ -14,12 +17,16 @@ async function main() {
     target: 'es2022',
     minify: true,
     write: false,
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+    },
   });
 
   const bundledJs = result.outputFiles?.[0]?.text ?? '';
   if (!bundledJs) {
     throw new Error('Failed to bundle cockpitApp.ts');
   }
+  const safeBundledJs = bundledJs.replace(/<\/script/gi, '<\\/script');
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -89,14 +96,30 @@ async function main() {
     .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
     .muted { font-size: 12px; color: var(--color-text-secondary, #9aa4b5); margin-top: 4px; }
-    .track {
+    .prd-progress {
+      display: block;
+      width: 100%;
       height: 6px;
-      border-radius: 999px;
-      background: rgba(127, 127, 127, 0.2);
       margin-top: 8px;
+      border: none;
+      border-radius: 999px;
       overflow: hidden;
+      appearance: none;
+      -webkit-appearance: none;
+      background: rgba(127, 127, 127, 0.2);
     }
-    .fill { height: 100%; border-radius: 999px; background: #2ea043; }
+    .prd-progress::-webkit-progress-bar {
+      background: rgba(127, 127, 127, 0.2);
+      border-radius: 999px;
+    }
+    .prd-progress::-webkit-progress-value {
+      background: #2ea043;
+      border-radius: 999px;
+    }
+    .prd-progress::-moz-progress-bar {
+      background: #2ea043;
+      border-radius: 999px;
+    }
     .doc-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     .doc-pill {
       appearance: none;
@@ -205,7 +228,7 @@ async function main() {
 </head>
 <body>
   <div id="app"></div>
-  <script>${bundledJs}</script>
+  <script>${safeBundledJs}</script>
 </body>
 </html>
 `;

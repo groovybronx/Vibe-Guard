@@ -289,7 +289,9 @@ export class SnapshotManager {
   }
 
   /**
-   * Restores files to the state captured in `ref`.
+   * Restores files to the state captured in `ref` and resets `.git/index` so restored
+   * changes remain unstaged rather than staged. Untracked files created after `ref`
+   * are intentionally preserved on disk.
    * Always creates a safety backup snapshot first so no work is permanently lost.
    */
   public async rollbackToSnapshot(ref: string): Promise<RollbackResult> {
@@ -330,6 +332,16 @@ export class SnapshotManager {
           checkoutResult.stderr ||
           checkoutResult.errorMessage ||
           t('snapshot.error.rollbackFailed'),
+      };
+    }
+
+    const resetResult = await this.git.run(['reset', '--quiet']);
+    if (!resetResult.ok) {
+      return {
+        restored: false,
+        backupSnapshot,
+        errorMessage:
+          resetResult.stderr || resetResult.errorMessage || t('snapshot.error.rollbackFailed'),
       };
     }
 

@@ -1,16 +1,15 @@
-import { constants as fsConstants } from 'node:fs';
-import { lstat, open } from 'node:fs/promises';
 import * as path from 'node:path';
 import { inspectWorkspaceDocHealth } from '../docs/docHealth';
-import { atomicWriteFile, readFileIfExists, withFileLock } from '../fs/fsHelpers';
+import {
+  atomicWriteFile,
+  readBoundedWorkspaceFile,
+  readFileIfExists,
+  withFileLock,
+} from '../fs/fsHelpers';
 import { GitClient } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
 import { analyzeDocument, isSupportedRadarFile } from '../radar/analyzer';
-import {
-  isPathWithinDirectory,
-  recordActiveWorkspace,
-  resolvePluginDataDir,
-} from './workspaceStore';
+import { recordActiveWorkspace, resolvePluginDataDir } from './workspaceStore';
 
 export interface CommonHookInput {
   conversationId?: string;
@@ -146,6 +145,125 @@ function isRecursiveGitRemoval(segment: string): boolean {
   return /(?:^|\s)['"]?(?:\.\/|[^|;&\s'"]*\/)?\.git(?:\/[^|;&\s'"]*)?['"]?(?:\s|$)/.test(trimmed);
 }
 
+const GIT_VALUE_GLOBAL_FLAGS = new Set([
+  '-C',
+  '-c',
+  '--git-dir',
+  '--work-tree',
+  '--namespace',
+  '--super-prefix',
+  '--config-env',
+]);
+
+const GIT_PUSH_VALUE_FLAGS = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
+
+function tokenizeShellSegment(segment: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let quote: "'" | '"' | null = null;
+  let hasToken = false;
+
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i] ?? '';
+    if (quote !== null) {
+      if (quote === '"' && ch === '\\' && i + 1 < segment.length) {
+        current += segment[i + 1] ?? '';
+        i += 1;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+        continue;
+      }
+      current += ch;
+      continue;
+    }
+
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      hasToken = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (hasToken) {
+        tokens.push(current);
+        current = '';
+        hasToken = false;
+      }
+      continue;
+    }
+    current += ch;
+    hasToken = true;
+  }
+
+  if (hasToken) {
+    tokens.push(current);
+  }
+  return tokens;
+}
+
+function extractGitSubcommand(
+  tokens: readonly string[],
+): { subcommand: string; args: string[] } | null {
+  let idx = 0;
+  while (idx < tokens.length) {
+    const token = tokens[idx] ?? '';
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token) || token === 'sudo' || token === 'command') {
+      idx += 1;
+      continue;
+    }
+    break;
+  }
+
+  const binToken = tokens[idx];
+  if (!binToken || path.posix.basename(binToken.replace(/\\/g, '/')).toLowerCase() !== 'git') {
+    return null;
+  }
+  idx += 1;
+
+  while (idx < tokens.length) {
+    const token = tokens[idx] ?? '';
+    if (!token.startsWith('-') || token === '-') {
+      return {
+        subcommand: token.toLowerCase(),
+        args: tokens.slice(idx + 1),
+      };
+    }
+    if (GIT_VALUE_GLOBAL_FLAGS.has(token)) {
+      idx += 2;
+      continue;
+    }
+    idx += 1;
+  }
+
+  return null;
+}
+
+function extractPushPositionalArgs(args: readonly string[]): string[] {
+  const positional: string[] = [];
+  let afterDoubleDash = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? '';
+    if (afterDoubleDash) {
+      positional.push(arg);
+      continue;
+    }
+    if (arg === '--') {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (GIT_PUSH_VALUE_FLAGS.has(arg)) {
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('-')) {
+      continue;
+    }
+    positional.push(arg);
+  }
+  return positional;
+}
+
 /**
  * Detects destructive Git/filesystem commands that should always require explicit confirmation.
  */
@@ -155,23 +273,40 @@ export function isDestructiveShellCommand(commandLine: string): string | null {
     return null;
   }
 
-  if (/\bgit\s+push\b/i.test(cmd)) {
-    const hasForceFlag = /(?:^|\s)(?:--force|-f)(?:\s|$)/.test(cmd);
-    const hasSafeLease = /--force-with-lease\b/.test(cmd);
-    const targetsMain =
-      /\b(?:main|master)\b/.test(cmd) || !/\s[A-Za-z0-9._/-]+\s+[A-Za-z0-9._/-]+/.test(cmd);
-    if (hasForceFlag && !hasSafeLease && targetsMain) {
-      return 'VibeGuard: Force-pushing to the default branch can permanently overwrite commit history. Confirm if this is intentional.';
-    }
-  }
-
   const segments = cmd.split(/&&|\|\||[;|]/);
-  if (segments.some((segment) => isRecursiveGitRemoval(segment))) {
-    return 'VibeGuard: Removing .git will destroy all repository history and snapshots. Confirm if intentional.';
-  }
+  for (const segment of segments) {
+    if (isRecursiveGitRemoval(segment)) {
+      return 'VibeGuard: Removing .git will destroy all repository history and snapshots. Confirm if intentional.';
+    }
 
-  if (/\bgit\s+reset\s+--hard\s+origin\//.test(cmd)) {
-    return 'VibeGuard: `git reset --hard origin/...` discards all local uncommitted work. Consider creating a VibeGuard snapshot first.';
+    const tokens = tokenizeShellSegment(segment);
+    const gitCmd = extractGitSubcommand(tokens);
+    if (!gitCmd) {
+      continue;
+    }
+
+    if (gitCmd.subcommand === 'push') {
+      const hasSafeLease = gitCmd.args.some(
+        (a) => a === '--force-with-lease' || a.startsWith('--force-with-lease='),
+      );
+      const hasForceFlag = gitCmd.args.some(
+        (a) =>
+          a === '--force' || a === '--force=true' || a === '-f' || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a),
+      );
+      const posArgs = extractPushPositionalArgs(gitCmd.args);
+      const hasForceRefspec = posArgs.some((a) => a.startsWith('+'));
+      const targetsDefaultBranch =
+        posArgs.length < 2 ||
+        posArgs.some((a) => /(?:^|[:/])(?:main|master)$/.test(a.replace(/^\+/, '')));
+
+      if ((hasForceFlag || hasForceRefspec) && !hasSafeLease && targetsDefaultBranch) {
+        return 'VibeGuard: Force-pushing to the default branch can permanently overwrite commit history. Confirm if this is intentional.';
+      }
+    }
+
+    if (gitCmd.subcommand === 'reset' && gitCmd.args.includes('--hard')) {
+      return 'VibeGuard: `git reset --hard` discards all local uncommitted work. Consider creating a VibeGuard snapshot first.';
+    }
   }
 
   return null;
@@ -282,18 +417,6 @@ async function readCooldownState(stateFilePath: string): Promise<Record<string, 
   return {};
 }
 
-async function updateCooldownTimestamp(
-  stateFilePath: string,
-  workspaceRoot: string,
-  timestamp: number,
-): Promise<void> {
-  await withFileLock(stateFilePath, async () => {
-    const current = await readCooldownState(stateFilePath);
-    current[workspaceRoot] = timestamp;
-    await atomicWriteFile(stateFilePath, JSON.stringify(current));
-  });
-}
-
 async function tryAutoSnapshotWithCooldown(
   workspaceRoot: string,
   cooldownMs: number,
@@ -301,28 +424,31 @@ async function tryAutoSnapshotWithCooldown(
   now: number,
 ): Promise<void> {
   try {
-    const lastByRoot = await readCooldownState(stateFilePath);
+    await withFileLock(stateFilePath, async () => {
+      const lastByRoot = await readCooldownState(stateFilePath);
+      const lastAt =
+        typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : null;
+      if (lastAt !== null && now - lastAt < cooldownMs) {
+        return;
+      }
 
-    const lastAt = typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : null;
-    if (lastAt !== null && now - lastAt < cooldownMs) {
-      return;
-    }
+      const git = new GitClient(workspaceRoot);
+      if (!(await git.isRepository())) {
+        return;
+      }
+      const dirty = await git.getDirtyFiles();
+      if (dirty.length === 0) {
+        return;
+      }
 
-    const git = new GitClient(workspaceRoot);
-    if (!(await git.isRepository())) {
-      return;
-    }
-    const dirty = await git.getDirtyFiles();
-    if (dirty.length === 0) {
-      return;
-    }
-
-    const snapshots = new SnapshotManager(git);
-    const created = await snapshots.createSnapshot('auto');
-    if (created) {
-      await snapshots.pruneAutoSnapshots(20);
-      await updateCooldownTimestamp(stateFilePath, workspaceRoot, now);
-    }
+      const snapshots = new SnapshotManager(git);
+      const created = await snapshots.createSnapshot('auto');
+      if (created) {
+        await snapshots.pruneAutoSnapshots(20);
+        lastByRoot[workspaceRoot] = now;
+        await atomicWriteFile(stateFilePath, JSON.stringify(lastByRoot));
+      }
+    });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     process.stderr.write(`[VibeGuard] Auto-snapshot skipped: ${msg}\n`);
@@ -336,23 +462,27 @@ async function checkDefaultBranchReminder(
   now: number,
 ): Promise<string | null> {
   try {
-    const lastByRoot = await readCooldownState(stateFilePath);
-    const lastAt = typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : null;
-    if (lastAt !== null && now - lastAt < cooldownMs) {
-      return null;
-    }
+    return await withFileLock(stateFilePath, async () => {
+      const lastByRoot = await readCooldownState(stateFilePath);
+      const lastAt =
+        typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : null;
+      if (lastAt !== null && now - lastAt < cooldownMs) {
+        return null;
+      }
 
-    const git = new GitClient(workspaceRoot);
-    if (!(await git.isRepository()) || !(await git.hasRemoteOrigin())) {
-      return null;
-    }
-    const branch = await git.getCurrentBranch();
-    if (branch !== 'main' && branch !== 'master') {
-      return null;
-    }
+      const git = new GitClient(workspaceRoot);
+      if (!(await git.isRepository()) || !(await git.hasRemoteOrigin())) {
+        return null;
+      }
+      const branch = await git.getCurrentBranch();
+      if (branch !== 'main' && branch !== 'master') {
+        return null;
+      }
 
-    await updateCooldownTimestamp(stateFilePath, workspaceRoot, now);
-    return `VibeGuard: You are editing application code directly on \`${branch}\` while remote \`origin\` is configured. Consider creating a feature branch (e.g. \`feat/...\` via the \`vibeguard-git-flow\` skill), or approve to continue on \`${branch}\`.`;
+      lastByRoot[workspaceRoot] = now;
+      await atomicWriteFile(stateFilePath, JSON.stringify(lastByRoot));
+      return `VibeGuard: You are editing application code directly on \`${branch}\` while remote \`origin\` is configured. Consider creating a feature branch (e.g. \`feat/...\` via the \`vibeguard-git-flow\` skill), or approve to continue on \`${branch}\`.`;
+    });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     process.stderr.write(`[VibeGuard] Branch check skipped: ${msg}\n`);
@@ -434,64 +564,6 @@ export async function handlePreToolUse(
 const MAX_STOP_RADAR_FILE_BYTES = 512 * 1024;
 
 /**
- * Safely reads a workspace-relative file for Stop-hook Radar analysis:
- * rejects symlinks, enforces workspace containment, checks size before reading,
- * verifies inode identity after opening, and bounds the read to MAX_STOP_RADAR_FILE_BYTES.
- */
-async function readBoundedWorkspaceFile(
-  workspaceRoot: string,
-  relPath: string,
-): Promise<string | null> {
-  if (!relPath || path.isAbsolute(relPath)) {
-    return null;
-  }
-  const candidatePath = path.resolve(workspaceRoot, relPath);
-  if (!(await isPathWithinDirectory(candidatePath, workspaceRoot))) {
-    return null;
-  }
-
-  const lst = await lstat(candidatePath);
-  if (lst.isSymbolicLink() || !lst.isFile() || lst.size > MAX_STOP_RADAR_FILE_BYTES) {
-    return null;
-  }
-
-  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
-  const handle = await open(candidatePath, fsConstants.O_RDONLY | noFollowFlag);
-  try {
-    const st = await handle.stat();
-    if (
-      !st.isFile() ||
-      st.ino !== lst.ino ||
-      st.dev !== lst.dev ||
-      st.size > MAX_STOP_RADAR_FILE_BYTES
-    ) {
-      return null;
-    }
-
-    const buffer = Buffer.allocUnsafe(MAX_STOP_RADAR_FILE_BYTES + 1);
-    let totalBytes = 0;
-    while (totalBytes <= MAX_STOP_RADAR_FILE_BYTES) {
-      const { bytesRead } = await handle.read(
-        buffer,
-        totalBytes,
-        MAX_STOP_RADAR_FILE_BYTES + 1 - totalBytes,
-        totalBytes,
-      );
-      if (bytesRead === 0) {
-        break;
-      }
-      totalBytes += bytesRead;
-    }
-    if (totalBytes > MAX_STOP_RADAR_FILE_BYTES) {
-      return null;
-    }
-    return buffer.subarray(0, totalBytes).toString('utf8');
-  } finally {
-    await handle.close();
-  }
-}
-
-/**
  * Handles Antigravity `Stop` hook (max 1 gentle continuation):
  * Reminds the agent to verify checks, fix Radar findings, and update `PRD.md`
  * if source code changed without touching `PRD.md` yet. Strictly prevents infinite loops.
@@ -531,7 +603,11 @@ export async function handleStop(
       continue;
     }
     try {
-      const content = await readBoundedWorkspaceFile(workspaceRoot, relPath);
+      const content = await readBoundedWorkspaceFile(
+        workspaceRoot,
+        relPath,
+        MAX_STOP_RADAR_FILE_BYTES,
+      );
       if (content === null) {
         continue;
       }

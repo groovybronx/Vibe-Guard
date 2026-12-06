@@ -1,5 +1,17 @@
 import { randomBytes } from 'node:crypto';
-import { access, mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
+import {
+  access,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  realpath,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import * as path from 'node:path';
 
 interface NodeFsError {
@@ -50,6 +62,114 @@ export async function readFileIfExists(targetPath: string): Promise<string | nul
       return null;
     }
     throw error;
+  }
+}
+
+/**
+ * Resolves a path canonically via `realpath`, falling back to `path.resolve` if it does not exist.
+ */
+export async function resolveCanonicalPath(dirPath: string): Promise<string> {
+  const resolved = path.resolve(dirPath);
+  try {
+    return await realpath(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+/**
+ * Returns `true` when `candidatePath` resolves canonically to `rootDir` or a descendant inside `rootDir`.
+ */
+export async function isPathWithinDirectory(
+  candidatePath: string,
+  rootDir: string,
+): Promise<boolean> {
+  if (!candidatePath.trim() || !rootDir.trim()) {
+    return false;
+  }
+  const [canonCandidate, canonRoot] = await Promise.all([
+    resolveCanonicalPath(candidatePath),
+    resolveCanonicalPath(rootDir),
+  ]);
+  if (canonCandidate === canonRoot) {
+    return true;
+  }
+  const rel = path.relative(canonRoot, canonCandidate);
+  return rel.length > 0 && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+/**
+ * Safely reads a workspace-relative UTF-8 file up to `maxBytes`:
+ * rejects symlinks and path traversal outside `workspaceRoot`, checks size before opening,
+ * opens with `O_NOFOLLOW`, verifies inode identity, and bounds the read.
+ * Returns `null` for missing files, symlinks, non-regular files, oversized files, or out-of-root paths.
+ * Rethrows unexpected I/O errors such as `EACCES` / `EPERM`.
+ */
+export async function readBoundedWorkspaceFile(
+  workspaceRoot: string,
+  relPath: string,
+  maxBytes: number,
+): Promise<string | null> {
+  if (!relPath || path.isAbsolute(relPath)) {
+    return null;
+  }
+  const candidatePath = path.resolve(workspaceRoot, relPath);
+  if (!(await isPathWithinDirectory(candidatePath, workspaceRoot))) {
+    return null;
+  }
+
+  let lst;
+  try {
+    lst = await lstat(candidatePath);
+  } catch (error) {
+    if (isEnoentError(error as Error)) {
+      return null;
+    }
+    throw error;
+  }
+
+  if (lst.isSymbolicLink() || !lst.isFile() || lst.size > maxBytes) {
+    return null;
+  }
+
+  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
+  let handle;
+  try {
+    handle = await open(candidatePath, fsConstants.O_RDONLY | noFollowFlag);
+  } catch (error) {
+    const code = (error as NodeFsError).code;
+    if (isEnoentError(error as Error) || code === 'ELOOP') {
+      return null;
+    }
+    throw error;
+  }
+
+  try {
+    const st = await handle.stat();
+    if (!st.isFile() || st.ino !== lst.ino || st.dev !== lst.dev || st.size > maxBytes) {
+      return null;
+    }
+
+    const buffer = Buffer.allocUnsafe(maxBytes + 1);
+    let totalBytes = 0;
+    while (totalBytes <= maxBytes) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        totalBytes,
+        maxBytes + 1 - totalBytes,
+        totalBytes,
+      );
+      if (bytesRead === 0) {
+        break;
+      }
+      totalBytes += bytesRead;
+    }
+    if (totalBytes > maxBytes) {
+      return null;
+    }
+    return buffer.subarray(0, totalBytes).toString('utf8');
+  } finally {
+    await handle.close();
   }
 }
 

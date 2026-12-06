@@ -1,7 +1,12 @@
-import { realpath, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { atomicWriteFile, readFileIfExists, withFileLock } from '../fs/fsHelpers';
+import {
+  atomicWriteFile,
+  readFileIfExists,
+  resolveCanonicalPath,
+  withFileLock,
+} from '../fs/fsHelpers';
 
 export interface WorkspaceRegistry {
   activeWorkspace?: string;
@@ -28,12 +33,13 @@ function isValidDataDirValue(value: string | undefined): value is string {
 
 /**
  * Resolves the persistent plugin data directory from CLI args (`--data-dir=...`),
- * `PLUGIN_DATA` env var, or a deterministic OS temp fallback shared between hooks
- * and the local MCP server (even when symlinked locally).
+ * `PLUGIN_DATA` env var, or a user-scoped cache directory (`~/.cache/vibeguard`,
+ * falling back to a uid-scoped temp directory when `homedir` is unavailable).
  */
 export function resolvePluginDataDir(
   argv: readonly string[] = process.argv,
   env: NodeJS.ProcessEnv = process.env,
+  options?: { homedir?: () => string; tmpdir?: () => string; getUid?: () => number },
 ): string {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? '';
@@ -54,16 +60,23 @@ export function resolvePluginDataDir(
     return path.resolve(env.PLUGIN_DATA.trim());
   }
 
-  return path.join(os.tmpdir(), 'vibeguard-plugin-data');
-}
-
-async function resolveCanonicalPath(dirPath: string): Promise<string> {
-  const resolved = path.resolve(dirPath);
   try {
-    return await realpath(resolved);
+    const home = (options?.homedir ?? os.homedir)().trim();
+    if (home.length > 0) {
+      return path.join(home, '.cache', 'vibeguard');
+    }
   } catch {
-    return resolved;
+    // Fall through to uid-scoped temp directory when homedir is unavailable.
   }
+
+  const rawUid = options?.getUid
+    ? String(options.getUid())
+    : typeof process.getuid === 'function'
+      ? String(process.getuid())
+      : env.USER || env.USERNAME || 'user';
+  const safeUid = rawUid.replace(/[^A-Za-z0-9._-]/g, '') || 'user';
+  const tmpBase = (options?.tmpdir ?? os.tmpdir)();
+  return path.join(tmpBase, `vibeguard-plugin-data-${safeUid}`);
 }
 
 /**
@@ -79,27 +92,6 @@ export async function isSameDirectory(dirA: string, dirB: string): Promise<boole
     resolveCanonicalPath(dirB),
   ]);
   return canonA === canonB;
-}
-
-/**
- * Returns `true` when `candidatePath` resolves canonically to `rootDir` or a descendant inside `rootDir`.
- */
-export async function isPathWithinDirectory(
-  candidatePath: string,
-  rootDir: string,
-): Promise<boolean> {
-  if (!candidatePath.trim() || !rootDir.trim()) {
-    return false;
-  }
-  const [canonCandidate, canonRoot] = await Promise.all([
-    resolveCanonicalPath(candidatePath),
-    resolveCanonicalPath(rootDir),
-  ]);
-  if (canonCandidate === canonRoot) {
-    return true;
-  }
-  const rel = path.relative(canonRoot, canonCandidate);
-  return rel.length > 0 && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
 /**

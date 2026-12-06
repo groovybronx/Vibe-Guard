@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -6,7 +6,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  mapSetupTargetToCockpitAction,
+  SETUP_TARGET_TO_COCKPIT_ACTION,
+} from '../../core/cockpit/cockpitContract';
+import { COCKPIT_ACTION_NAMES } from '../../core/cockpit/cockpitService';
 import { recordActiveWorkspace } from '../../core/plugin/workspaceStore';
+import type { SetupGuardActionTarget } from '../../core/setup/setupGuard';
 import { COCKPIT_RESOURCE_URI, createVibeGuardMcpServer, MCP_APP_MIME_TYPE } from './mcpServer';
 
 describe('mcpServer', () => {
@@ -288,6 +294,115 @@ describe('mcpServer', () => {
       expect(radarSc.ok).toBe(true);
       expect(radarSc.warnings?.length).toBeGreaterThan(0);
     } finally {
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
+
+  it('keeps single-source action parity between cockpitContract, setupGuard targets, and mcpServer schema', async () => {
+    const server = createVibeGuardMcpServer({
+      dataDir,
+      defaultWorkspace: tempDir,
+      pluginRoot: pluginDir,
+      readAppHtml: async () => '<html></html>',
+    });
+    const client = new Client({ name: 'contract-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const tools = await client.listTools();
+      const actionTool = tools.tools.find((t) => t.name === 'vibeguard_app_action');
+      const schemaProps = actionTool?.inputSchema?.properties as
+        { action?: { enum?: string[] } } | undefined;
+      expect(schemaProps?.action?.enum).toEqual([...COCKPIT_ACTION_NAMES]);
+
+      for (const mappedAction of Object.values(SETUP_TARGET_TO_COCKPIT_ACTION)) {
+        expect(COCKPIT_ACTION_NAMES).toContain(mappedAction);
+      }
+
+      const cliOnlyTargets: SetupGuardActionTarget[] = [
+        'installLefthookCli',
+        'installGitleaksCli',
+        'initGithubRepo',
+        'installGhCli',
+      ];
+      for (const target of cliOnlyTargets) {
+        expect(mapSetupTargetToCockpitAction(target)).toBeNull();
+      }
+    } finally {
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
+
+  it('allows human-triggered vibeguard_app_refresh on safe home subdirectories while blocking sensitive paths and model-side cold-start escapes', async () => {
+    const fakeHome = path.join(tempDir, 'fake-home');
+    const safeProject = path.join(fakeHome, 'projects', 'demo-app');
+    const otherProject = path.join(fakeHome, 'projects', 'other-app');
+    const sshDir = path.join(fakeHome, '.ssh');
+    const sshKeysDir = path.join(sshDir, 'keys');
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'vg-mcp-etc-'));
+    const symlinkEscape = path.join(fakeHome, 'escape-link');
+
+    mkdirSync(safeProject, { recursive: true });
+    mkdirSync(otherProject, { recursive: true });
+    mkdirSync(sshKeysDir, { recursive: true });
+    symlinkSync(outsideDir, symlinkEscape);
+
+    const prevCwd = process.cwd();
+    process.chdir(pluginDir);
+
+    const server = createVibeGuardMcpServer({
+      dataDir,
+      pluginRoot: pluginDir,
+      homeDir: fakeHome,
+      readAppHtml: async () => '<html></html>',
+    });
+    const client = new Client({ name: 'coldstart-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      // Model-side vibeguard_cockpit remains strictly confined to trustedRoots
+      const modelRejected = await client.callTool({
+        name: 'vibeguard_cockpit',
+        arguments: { workspacePath: otherProject },
+      });
+      expect(
+        (modelRejected.structuredContent as { workspaceResolved?: boolean }).workspaceResolved,
+      ).toBe(false);
+
+      // Human-triggered vibeguard_app_refresh rejects home root, ~/.ssh, outside dirs, and symlink escapes
+      for (const blockedPath of [fakeHome, sshDir, sshKeysDir, outsideDir, symlinkEscape]) {
+        const res = await client.callTool({
+          name: 'vibeguard_app_refresh',
+          arguments: { workspacePath: blockedPath },
+        });
+        expect((res.structuredContent as { workspaceResolved?: boolean }).workspaceResolved).toBe(
+          false,
+        );
+      }
+
+      // Human-triggered vibeguard_app_refresh accepts safe home subdirectory and persists it
+      const okRefresh = await client.callTool({
+        name: 'vibeguard_app_refresh',
+        arguments: { workspacePath: safeProject },
+      });
+      const okSc = okRefresh.structuredContent as {
+        workspaceResolved?: boolean;
+        workspaceRoot?: string;
+      };
+      expect(okSc.workspaceResolved).toBe(true);
+      expect(okSc.workspaceRoot).toBe(realpathSync(safeProject));
+
+      // Subsequent vibeguard_app_action works on the persisted workspace
+      const actionRes = await client.callTool({
+        name: 'vibeguard_app_action',
+        arguments: { workspacePath: safeProject, action: 'protectEnv' },
+      });
+      expect((actionRes.structuredContent as { ok?: boolean }).ok).toBe(true);
+    } finally {
+      process.chdir(prevCwd);
+      rmSync(outsideDir, { recursive: true, force: true });
       await Promise.all([client.close(), server.close()]);
     }
   });

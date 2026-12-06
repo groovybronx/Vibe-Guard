@@ -70,6 +70,12 @@ describe('SnapshotManager', () => {
 
     const restoredContent = readFileSync(path.join(tempDir, 'app.ts'), 'utf8');
     expect(restoredContent).toBe('export const version = 2;\n');
+
+    const staged = execFileSync('git', ['diff', '--cached', '--name-only'], {
+      cwd: tempDir,
+      encoding: 'utf8',
+    }).trim();
+    expect(staged).toBe('');
   });
 
   it('prunes only oldest auto snapshots while keeping manual and backup snapshots', async () => {
@@ -139,6 +145,32 @@ describe('SnapshotManager', () => {
 
     const restored = readFileSync(path.join(tempDir, 'new-feature.ts'), 'utf8');
     expect(restored).toBe('export const feature = "v1";\n');
+
+    const staged = execFileSync('git', ['diff', '--cached', '--name-only'], {
+      cwd: tempDir,
+      encoding: 'utf8',
+    }).trim();
+    expect(staged).toBe('');
+  });
+
+  it('keeps .git/index clean and preserves post-snapshot untracked files on rollback', async () => {
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const version = 2;\n', 'utf8');
+    const snap = await manager.createSnapshot('manual');
+    expect(snap).not.toBeNull();
+
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const version = 3;\n', 'utf8');
+    writeFileSync(path.join(tempDir, 'post-snap-note.txt'), 'keep me\n', 'utf8');
+
+    const rb = await manager.rollbackToSnapshot(snap!.ref);
+    expect(rb.restored).toBe(true);
+    expect(readFileSync(path.join(tempDir, 'app.ts'), 'utf8')).toBe('export const version = 2;\n');
+    expect(readFileSync(path.join(tempDir, 'post-snap-note.txt'), 'utf8')).toBe('keep me\n');
+
+    const staged = execFileSync('git', ['diff', '--cached', '--name-only'], {
+      cwd: tempDir,
+      encoding: 'utf8',
+    }).trim();
+    expect(staged).toBe('');
   });
 
   it('serializes concurrent auto and pre-rollback-backup snapshots without overwriting labels', async () => {

@@ -1,8 +1,15 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fileExists, readFileIfExists, stripJsonc, withFileLock } from './fsHelpers';
+import {
+  fileExists,
+  isPathWithinDirectory,
+  readBoundedWorkspaceFile,
+  readFileIfExists,
+  stripJsonc,
+  withFileLock,
+} from './fsHelpers';
 
 describe('fsHelpers', () => {
   it('checks file existence and reads files while returning null only on ENOENT', async () => {
@@ -100,6 +107,42 @@ describe('fsHelpers', () => {
       await holder;
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('validates directory containment and reads bounded symlink-safe workspace files', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-fs-bounded-'));
+    const outsideDir = await mkdtemp(path.join(os.tmpdir(), 'vg-fs-outside-'));
+    try {
+      const okFile = path.join(tmpDir, 'ok.ts');
+      const bigFile = path.join(tmpDir, 'big.ts');
+      const extFile = path.join(outsideDir, 'secret.ts');
+      const symFile = path.join(tmpDir, 'link.ts');
+      const unreadableFile = path.join(tmpDir, 'locked.ts');
+
+      await writeFile(okFile, 'export const ok = 1;\n', 'utf8');
+      await writeFile(bigFile, 'a'.repeat(100), 'utf8');
+      await writeFile(extFile, 'export const secret = 42;\n', 'utf8');
+      await symlink(extFile, symFile);
+      await writeFile(unreadableFile, 'locked', 'utf8');
+      await chmod(unreadableFile, 0o000);
+
+      expect(await isPathWithinDirectory(okFile, tmpDir)).toBe(true);
+      expect(await isPathWithinDirectory(extFile, tmpDir)).toBe(false);
+      expect(await isPathWithinDirectory(symFile, tmpDir)).toBe(false);
+
+      expect(await readBoundedWorkspaceFile(tmpDir, 'ok.ts', 50)).toBe('export const ok = 1;\n');
+      expect(await readBoundedWorkspaceFile(tmpDir, '../outside.ts', 50)).toBeNull();
+      expect(await readBoundedWorkspaceFile(tmpDir, 'missing.ts', 50)).toBeNull();
+      expect(await readBoundedWorkspaceFile(tmpDir, 'link.ts', 50)).toBeNull();
+      expect(await readBoundedWorkspaceFile(tmpDir, 'big.ts', 50)).toBeNull();
+      await expect(readBoundedWorkspaceFile(tmpDir, 'locked.ts', 50)).rejects.toMatchObject({
+        code: 'EACCES',
+      });
+    } finally {
+      await chmod(path.join(tmpDir, 'locked.ts'), 0o644).catch(() => undefined);
+      await rm(tmpDir, { recursive: true, force: true });
+      await rm(outsideDir, { recursive: true, force: true });
     }
   });
 });

@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { isPathWithinDirectory } from '../fs/fsHelpers';
 import {
-  isPathWithinDirectory,
   isPluginDirectory,
   isSameDirectory,
   loadWorkspaceRegistry,
@@ -38,7 +38,23 @@ describe('workspaceStore', () => {
       resolvePluginDataDir(['node', 'server.cjs', '--data-dir=${PLUGIN_DATA}'], {
         PLUGIN_DATA: '${PLUGIN_DATA}',
       }),
-    ).toBe(path.join(os.tmpdir(), 'vibeguard-plugin-data'));
+    ).toBe(path.join(os.homedir(), '.cache', 'vibeguard'));
+    expect(
+      resolvePluginDataDir([], {}, { homedir: () => '', tmpdir: () => '/tmp', getUid: () => 1234 }),
+    ).toBe(path.join('/tmp', 'vibeguard-plugin-data-1234'));
+    expect(
+      resolvePluginDataDir(
+        [],
+        {},
+        {
+          homedir: () => {
+            throw new Error('no home');
+          },
+          tmpdir: () => '/tmp',
+          getUid: () => 1234,
+        },
+      ),
+    ).toBe(path.join('/tmp', 'vibeguard-plugin-data-1234'));
   });
 
   it('detects symlinked plugin directories via realpath', async () => {

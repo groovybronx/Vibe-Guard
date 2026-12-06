@@ -1,8 +1,10 @@
 /// <reference lib="dom" />
 import { App, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
 import { z } from 'zod';
+import { mapSetupTargetToCockpitAction } from '../../../core/cockpit/cockpitContract';
 import type { CockpitActionResult, CockpitSnapshot } from '../../../core/cockpit/cockpitService';
 import type { SetupGuardActionTarget, SetupGuardItem } from '../../../core/setup/setupGuard';
+import { APP_VERSION } from '../../../core/version';
 
 interface CockpitUiState extends CockpitSnapshot {
   workspaceResolved?: boolean;
@@ -17,7 +19,7 @@ interface CockpitActionUiResult extends CockpitActionResult {
 
 const TogglePaneResponseSchema = z.object({ isError: z.boolean().optional() }).passthrough();
 
-const app = new App({ name: 'VibeGuard Cockpit', version: '0.10.0' }, {});
+const app = new App({ name: 'VibeGuard Cockpit', version: APP_VERSION }, {});
 
 let currentSnapshot: CockpitUiState | null = null;
 let statusNotice: { text: string; isError: boolean } | null = null;
@@ -89,40 +91,13 @@ function buildFileUri(workspaceRoot: string, fileName: string): string {
   return encodedPath.startsWith('/') ? `file://${encodedPath}` : `file:///${encodedPath}`;
 }
 
-function mapSetupTargetToMcpAction(target: SetupGuardActionTarget): string | null {
-  switch (target) {
-    case 'initGit':
-      return 'initGit';
-    case 'protectEnv':
-      return 'protectEnv';
-    case 'initWorkspaceQuality':
-      return 'applyQuality';
-    case 'initLefthook':
-      return 'setupLefthook';
-    case 'initGithubWorkflow':
-      return 'setupCi';
-    case 'initReleaseGuard':
-      return 'setupRelease';
-    case 'initDebugConfig':
-      return 'setupDebug';
-    case 'syncAgentsMd':
-      return 'syncAgents';
-    case 'configureGithubSecurity':
-      return 'githubSecurity';
-    case 'scanRadar':
-      return 'scanRadar';
-    default:
-      return null;
-  }
-}
-
 function renderSetupActionButton(
   target: SetupGuardActionTarget,
   label: string,
   className: string,
   installCommand?: string,
 ): string {
-  const mcpAction = mapSetupTargetToMcpAction(target);
+  const mcpAction = mapSetupTargetToCockpitAction(target);
   if (mcpAction) {
     return `<button type="button" class="${className}" data-action="${escapeHtml(mcpAction)}" ${isBusy ? 'disabled' : ''}>${escapeHtml(label)}</button>`;
   }
@@ -345,7 +320,7 @@ function render(): void {
         <span class="section-title">PRD Compass &amp; Docs</span>
         <span class="pill">${prd.total > 0 ? `${prd.done}/${prd.total} (${prd.percent}%)` : snap.docHealth.docs['PRD.md'].status}</span>
       </div>
-      ${prd.total > 0 ? `<div class="track"><div class="fill fill-ok" style="width:${prd.percent}%"></div></div>` : ''}
+      ${prd.total > 0 ? `<progress class="prd-progress" max="100" value="${Math.max(0, Math.min(100, Math.round(prd.percent)))}"></progress>` : ''}
       ${
         prd.nextTask
           ? `<div class="muted next-task">Next: ${escapeHtml(prd.nextTask)}</div>`

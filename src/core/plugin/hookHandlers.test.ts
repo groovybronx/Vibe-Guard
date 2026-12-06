@@ -58,10 +58,26 @@ describe('hookHandlers', () => {
 
   it('flags destructive shell commands with force_ask and allows safe commands', async () => {
     expect(isDestructiveShellCommand('git push --force origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git -C /repo push --force origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git -c user.name=bot push -f origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push --force=true origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push origin +main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push origin +HEAD:main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push +main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push -f')).not.toBeNull();
+    expect(isDestructiveShellCommand('git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('git reset --hard HEAD~1')).not.toBeNull();
+    expect(isDestructiveShellCommand('git reset --hard origin/main')).not.toBeNull();
+    expect(isDestructiveShellCommand('git -C /repo reset --hard')).not.toBeNull();
     expect(isDestructiveShellCommand('rm -r -f .git')).not.toBeNull();
     expect(isDestructiveShellCommand('rm -fr .git')).not.toBeNull();
     expect(isDestructiveShellCommand('rm --recursive --force ./repo/.git')).not.toBeNull();
+    expect(isDestructiveShellCommand('git push --force-with-lease origin main')).toBeNull();
     expect(isDestructiveShellCommand('git push --force-with-lease origin feat/x')).toBeNull();
+    expect(isDestructiveShellCommand('git push origin main')).toBeNull();
+    expect(isDestructiveShellCommand('git push --force origin feat/x')).toBeNull();
+    expect(isDestructiveShellCommand('git reset --soft HEAD~1')).toBeNull();
+    expect(isDestructiveShellCommand('git reset HEAD file.ts')).toBeNull();
     expect(isDestructiveShellCommand('rm -rf node_modules')).toBeNull();
     expect(isDestructiveShellCommand('rm -f .gitignore')).toBeNull();
 
@@ -306,5 +322,44 @@ describe('hookHandlers', () => {
       rmSync(tempDir, { recursive: true, force: true });
       rmSync(externalDir, { recursive: true, force: true });
     }
+  });
+
+  it('serializes concurrent handlePreToolUse auto-snapshots under cooldown lock', async () => {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.email', 'test@vibeguard.dev'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.name', 'VibeGuard Test'], { cwd: tempDir });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: tempDir });
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## MVP\n- [ ] Build core\n\nDetailed scope for the app.\n',
+      'utf8',
+    );
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const v = 1;\n', 'utf8');
+    execFileSync('git', ['add', '-A'], { cwd: tempDir });
+    execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const v = 2;\n', 'utf8');
+
+    const stateFilePath = path.join(tempDir, 'autosnap-state.json');
+    const branchStateFilePath = path.join(tempDir, 'branch-state.json');
+
+    await Promise.all([
+      handlePreToolUse(
+        { cwd: tempDir, toolCall: { name: 'write_file', args: { Path: 'src/a.ts' } } },
+        { stateFilePath, branchStateFilePath, autoSnapshotCooldownMs: 120_000, now: 5_000_000 },
+      ),
+      handlePreToolUse(
+        { cwd: tempDir, toolCall: { name: 'write_file', args: { Path: 'src/b.ts' } } },
+        { stateFilePath, branchStateFilePath, autoSnapshotCooldownMs: 120_000, now: 5_000_000 },
+      ),
+    ]);
+
+    const refsOut = execFileSync(
+      'git',
+      ['for-each-ref', '--format=%(refname)', 'refs/vibeguard/snapshots'],
+      { cwd: tempDir, encoding: 'utf8' },
+    ).trim();
+    const refs = refsOut.length > 0 ? refsOut.split(/\r?\n/) : [];
+    expect(refs).toHaveLength(1);
   });
 });
