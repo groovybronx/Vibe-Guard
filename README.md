@@ -91,9 +91,9 @@ Served over stdio by `plugin/mcp_config.json` (`plugin/dist/mcp-server.cjs`) and
 
 Executed by `plugin/dist/hook-runner.cjs`:
 
-- **`SessionStart`**: Injects workspace phase, detected stack(s), and `PRD.md` / active `plan.md` progress into the agent's context.
-- **`PreToolUse`**: Non-blocking `PRD.md` / `plan.md` reminder before writing application code, `main` branch protection when `origin` is configured, `git push --force` protection on `main`, and automatic isolated Git snapshots before edit waves.
-- **`Stop`**: End-of-turn check running Radar on modified files and reminding to verify tests/lint and keep `PRD.md` / `plan.md`, `README.md`, and `AGENTS.md` in sync.
+- **`SessionStart`**: Injects workspace phase (including `needs-setup` missing baseline), detected stack(s), doc/skeleton status, code hygiene warnings, and `PRD.md` / active `plan.md` progress into the agent's context.
+- **`PreToolUse`**: 1h cooldown-calibrated `PRD.md` reminder and `main` branch reminder before writing application code, `force_ask` guard for destructive commands (`git push --force`, `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .`, `rm -rf .git`/`/`/`~`), and automatic isolated Git snapshots before edit waves.
+- **`Stop`**: Loop-free end-of-turn check (`continuationActive`, `executionNum`, `error`) running Radar + oversized-file hygiene on modified files and reminding to verify checks and keep `docs/plan/` / `PRD.md`, `README.md`, and `AGENTS.md` in sync.
 
 ### 3. Skills & Rules (`plugin/skills/`, `plugin/rules/AGENTS.md`)
 

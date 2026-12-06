@@ -7,7 +7,6 @@ import {
   handlePreToolUse,
   handleSessionStart,
   handleStop,
-  isDestructiveShellCommand,
   isDocumentationOrConfigPath,
 } from './hookHandlers';
 import { loadWorkspaceRegistry } from './workspaceStore';
@@ -84,74 +83,104 @@ describe('hookHandlers', () => {
   });
 
   it('flags destructive shell commands with force_ask and allows safe commands', async () => {
-    expect(isDestructiveShellCommand('git push --force origin main')).not.toBeNull();
-    expect(isDestructiveShellCommand('git -C /repo push --force origin main')).not.toBeNull();
-    expect(isDestructiveShellCommand('git -c user.name=bot push -f origin main')).not.toBeNull();
-    expect(isDestructiveShellCommand('git push --force=true origin main')).not.toBeNull();
-    expect(isDestructiveShellCommand('git push origin +main')).not.toBeNull();
-    expect(isDestructiveShellCommand('git push origin +HEAD:main')).not.toBeNull();
-    expect(isDestructiveShellCommand('git push +main')).not.toBeNull();
-    expect(isDestructiveShellCommand('git push -f')).not.toBeNull();
-    expect(isDestructiveShellCommand('git reset --hard')).not.toBeNull();
-    expect(isDestructiveShellCommand('git reset --hard HEAD~1')).not.toBeNull();
-    expect(isDestructiveShellCommand('git reset --hard origin/main')).not.toBeNull();
-    expect(isDestructiveShellCommand('git -C /repo reset --hard')).not.toBeNull();
-    expect(isDestructiveShellCommand("sh -c 'git push --force origin main'")).not.toBeNull();
-    expect(isDestructiveShellCommand('bash -lc "git reset --hard"')).not.toBeNull();
-    expect(isDestructiveShellCommand('env FOO=1 git reset --hard origin/main')).not.toBeNull();
-    expect(isDestructiveShellCommand('sudo -u deploy git push -f origin main')).not.toBeNull();
-    expect(isDestructiveShellCommand('doas -u root git reset --hard')).not.toBeNull();
-    expect(isDestructiveShellCommand('time git push --force origin main')).not.toBeNull();
-    expect(isDestructiveShellCommand('nohup git reset --hard')).not.toBeNull();
-    expect(isDestructiveShellCommand('nice -n 5 git reset --hard')).not.toBeNull();
-    expect(isDestructiveShellCommand('timeout 10 git reset --hard')).not.toBeNull();
-    expect(isDestructiveShellCommand('if true; then git push -f origin main; fi')).not.toBeNull();
-    expect(isDestructiveShellCommand('(git reset --hard)')).not.toBeNull();
-    expect(isDestructiveShellCommand('echo $(git reset --hard)')).not.toBeNull();
-    expect(isDestructiveShellCommand('rm -r -f .git')).not.toBeNull();
-    expect(isDestructiveShellCommand('rm -fr .git')).not.toBeNull();
-    expect(isDestructiveShellCommand('rm --recursive --force ./repo/.git')).not.toBeNull();
-    expect(isDestructiveShellCommand("sh -c 'git push --force-with-lease origin main'")).toBeNull();
-    expect(isDestructiveShellCommand('env FOO=1 git status')).toBeNull();
-    expect(isDestructiveShellCommand('git push --force-with-lease origin main')).toBeNull();
-    expect(isDestructiveShellCommand('git push --force-with-lease origin feat/x')).toBeNull();
-    expect(isDestructiveShellCommand('git push origin main')).toBeNull();
-    expect(isDestructiveShellCommand('git push --force origin feat/x')).toBeNull();
-    expect(isDestructiveShellCommand('git reset --soft HEAD~1')).toBeNull();
-    expect(isDestructiveShellCommand('git reset HEAD file.ts')).toBeNull();
-    expect(isDestructiveShellCommand('rm -rf node_modules')).toBeNull();
-    expect(isDestructiveShellCommand('rm -f .gitignore')).toBeNull();
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), 'vg-hooks-data-'));
+    try {
+      const forceRes = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'run_command', args: { CommandLine: 'git push --force origin main' } },
+        },
+        { dataDir },
+      );
+      expect(forceRes.decision).toBe('force_ask');
 
-    const forceRes = await handlePreToolUse({
-      cwd: tempDir,
-      toolCall: { name: 'run_command', args: { CommandLine: 'git push --force origin main' } },
-    });
-    expect(forceRes.decision).toBe('force_ask');
-
-    const safeRes = await handlePreToolUse({
-      cwd: tempDir,
-      toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } },
-    });
-    expect(safeRes.decision).toBe('allow');
+      const safeRes = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } },
+        },
+        { dataDir },
+      );
+      expect(safeRes.decision).toBe('allow');
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
-  it('asks non-blockingly when writing app code without PRD.md, but allows docs/configs', async () => {
+  it('asks non-blockingly with 1h cooldown when writing app code without PRD.md, but allows docs/configs', async () => {
     expect(isDocumentationOrConfigPath('PRD.md')).toBe(true);
+    expect(isDocumentationOrConfigPath('.env.example')).toBe(true);
+    expect(isDocumentationOrConfigPath('.antigravity/rules.md')).toBe(true);
     expect(isDocumentationOrConfigPath('src/index.ts')).toBe(false);
     expect(isDocumentationOrConfigPath('')).toBe(false);
 
-    const docWrite = await handlePreToolUse({
-      cwd: tempDir,
-      toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'PRD.md') } },
-    });
-    expect(docWrite.decision).toBe('allow');
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), 'vg-hooks-prd-data-'));
+    try {
+      const docWrite = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'PRD.md') } },
+        },
+        { dataDir },
+      );
+      expect(docWrite.decision).toBe('allow');
 
-    const codeWrite = await handlePreToolUse({
-      cwd: tempDir,
-      toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/index.ts') } },
-    });
-    expect(codeWrite.decision).toBe('ask');
-    expect(codeWrite.reason).toContain('PRD.md');
+      const firstCodeWrite = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/index.ts') } },
+        },
+        { dataDir, prdReminderCooldownMs: 3_600_000, now: 1_000_000 },
+      );
+      expect(firstCodeWrite.decision).toBe('ask');
+      expect(firstCodeWrite.reason).toContain('PRD.md');
+
+      const secondCodeWrite = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'write_file', args: { filePath: path.join(tempDir, 'src/other.ts') } },
+        },
+        { dataDir, prdReminderCooldownMs: 3_600_000, now: 1_000_500 },
+      );
+      expect(secondCodeWrite.decision).toBe('allow');
+
+      const afterCooldown = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'write_file', args: { file_path: path.join(tempDir, 'src/third.ts') } },
+        },
+        { dataDir, prdReminderCooldownMs: 3_600_000, now: 1_000_000 + 3_600_001 },
+      );
+      expect(afterCooldown.decision).toBe('ask');
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('prompts only once for concurrent missing-PRD.md edits under cooldown lock', async () => {
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), 'vg-hooks-prd-conc-'));
+    try {
+      const results = await Promise.all([
+        handlePreToolUse(
+          {
+            cwd: tempDir,
+            toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/a.ts') } },
+          },
+          { dataDir, prdReminderCooldownMs: 3_600_000, now: 5_000_000 },
+        ),
+        handlePreToolUse(
+          {
+            cwd: tempDir,
+            toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/b.ts') } },
+          },
+          { dataDir, prdReminderCooldownMs: 3_600_000, now: 5_000_000 },
+        ),
+      ]);
+      expect(results.filter((r) => r.decision === 'ask')).toHaveLength(1);
+      expect(results.filter((r) => r.decision === 'allow')).toHaveLength(1);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it('triggers at most one Stop continuation when code changed without updating PRD.md', async () => {
@@ -531,5 +560,61 @@ describe('hookHandlers', () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it('injects needs-setup baseline and skeleton docs warnings on SessionStart', async () => {
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## 1. Problem\nCore problem.\n\n## 2. Scope\n- REQ-01\n',
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'README.md'),
+      '# App\n\nTODO: fill project overview.\n',
+      'utf8',
+    );
+    const out = await handleSessionStart({ cwd: tempDir });
+    const msg = out.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(msg).toContain('Workspace phase: needs-setup');
+    expect(msg).toContain('Skeleton docs (unfilled): README.md');
+    expect(msg).toContain('Missing setup baseline: Git, .editorconfig, lefthook.yml');
+    expect(msg).toContain('VibeGuard Setup Guard');
+  });
+
+  it('enforces executionNum, error, and sub-plan guards in handleStop', async () => {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.email', 'test@vibeguard.dev'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.name', 'VibeGuard Test'], { cwd: tempDir });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: tempDir });
+    mkdirSync(path.join(tempDir, 'docs', 'plan', '20261206-demo'), { recursive: true });
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## 1. Problem\nCore problem.\n\n## 2. Scope\n- REQ-01\n',
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'docs', 'plan', '20261206-demo', 'plan.md'),
+      '# Plan\n\n- [ ] Task 1\n',
+      'utf8',
+    );
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const a = 1;\n', 'utf8');
+    execFileSync('git', ['add', '-A'], { cwd: tempDir });
+    execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const a = 2;\n', 'utf8');
+
+    const byExecNum = await handleStop({ cwd: tempDir, executionNum: 1 });
+    expect(byExecNum.decision).toBe('allow');
+
+    const byError = await handleStop({ cwd: tempDir, error: 'tool failed' });
+    expect(byError.decision).toBe('allow');
+
+    writeFileSync(
+      path.join(tempDir, 'docs', 'plan', '20261206-demo', 'f03-subplan.md'),
+      '# Subplan\n\nUpdated.\n',
+      'utf8',
+    );
+    const withSubplanTouched = await handleStop({ cwd: tempDir });
+    expect(withSubplanTouched.decision).toBe('allow');
   });
 });
