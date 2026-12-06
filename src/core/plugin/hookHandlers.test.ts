@@ -187,54 +187,62 @@ describe('hookHandlers', () => {
     execFileSync('git', ['add', '-A'], { cwd: tempDir });
     execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
 
-    const branchStateFilePath = path.join(tempDir, 'branch-state.json');
-    const snapStateFilePath = path.join(tempDir, 'snap-state.json');
+    const stateDir = mkdtempSync(path.join(os.tmpdir(), 'vg-hooks-branch-state-'));
+    try {
+      const branchStateFilePath = path.join(stateDir, 'branch-state.json');
+      const snapStateFilePath = path.join(stateDir, 'snap-state.json');
 
-    const firstEdit = await handlePreToolUse(
-      {
-        cwd: tempDir,
-        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
-      },
-      {
-        branchStateFilePath,
-        stateFilePath: snapStateFilePath,
-        branchReminderCooldownMs: 3_600_000,
-        now: 1_000_000,
-      },
-    );
-    expect(firstEdit.decision).toBe('ask');
-    expect(firstEdit.reason).toContain('vibeguard-git-flow');
+      const firstEdit = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
+        },
+        {
+          dataDir: stateDir,
+          branchStateFilePath,
+          stateFilePath: snapStateFilePath,
+          branchReminderCooldownMs: 3_600_000,
+          now: 1_000_000,
+        },
+      );
+      expect(firstEdit.decision).toBe('ask');
+      expect(firstEdit.reason).toContain('vibeguard-git-flow');
 
-    // Within cooldown: should allow without nagging
-    const secondEdit = await handlePreToolUse(
-      {
-        cwd: tempDir,
-        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
-      },
-      {
-        branchStateFilePath,
-        stateFilePath: snapStateFilePath,
-        branchReminderCooldownMs: 3_600_000,
-        now: 1_100_000,
-      },
-    );
-    expect(secondEdit.decision).toBe('allow');
+      // Within cooldown: should allow without nagging
+      const secondEdit = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
+        },
+        {
+          dataDir: stateDir,
+          branchStateFilePath,
+          stateFilePath: snapStateFilePath,
+          branchReminderCooldownMs: 3_600_000,
+          now: 1_100_000,
+        },
+      );
+      expect(secondEdit.decision).toBe('allow');
 
-    // On a feature branch: should allow even after cooldown
-    execFileSync('git', ['checkout', '-b', 'feat/auth'], { cwd: tempDir });
-    const featureBranchEdit = await handlePreToolUse(
-      {
-        cwd: tempDir,
-        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
-      },
-      {
-        branchStateFilePath,
-        stateFilePath: snapStateFilePath,
-        branchReminderCooldownMs: 3_600_000,
-        now: 10_000_000,
-      },
-    );
-    expect(featureBranchEdit.decision).toBe('allow');
+      // On a feature branch: should allow even after cooldown
+      execFileSync('git', ['checkout', '-b', 'feat/auth'], { cwd: tempDir });
+      const featureBranchEdit = await handlePreToolUse(
+        {
+          cwd: tempDir,
+          toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
+        },
+        {
+          dataDir: stateDir,
+          branchStateFilePath,
+          stateFilePath: snapStateFilePath,
+          branchReminderCooldownMs: 3_600_000,
+          now: 10_000_000,
+        },
+      );
+      expect(featureBranchEdit.decision).toBe('allow');
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 
   it('surfaces Radar findings on dirty files once in handleStop and respects continuationActive', async () => {
@@ -354,27 +362,44 @@ describe('hookHandlers', () => {
 
     writeFileSync(path.join(tempDir, 'app.ts'), 'export const v = 2;\n', 'utf8');
 
-    const stateFilePath = path.join(tempDir, 'autosnap-state.json');
-    const branchStateFilePath = path.join(tempDir, 'branch-state.json');
+    const stateDir = mkdtempSync(path.join(os.tmpdir(), 'vg-hooks-state-'));
+    try {
+      const stateFilePath = path.join(stateDir, 'autosnap-state.json');
+      const branchStateFilePath = path.join(stateDir, 'branch-state.json');
 
-    await Promise.all([
-      handlePreToolUse(
-        { cwd: tempDir, toolCall: { name: 'write_file', args: { Path: 'src/a.ts' } } },
-        { stateFilePath, branchStateFilePath, autoSnapshotCooldownMs: 120_000, now: 5_000_000 },
-      ),
-      handlePreToolUse(
-        { cwd: tempDir, toolCall: { name: 'write_file', args: { Path: 'src/b.ts' } } },
-        { stateFilePath, branchStateFilePath, autoSnapshotCooldownMs: 120_000, now: 5_000_000 },
-      ),
-    ]);
+      await Promise.all([
+        handlePreToolUse(
+          { cwd: tempDir, toolCall: { name: 'write_file', args: { Path: 'src/a.ts' } } },
+          {
+            dataDir: stateDir,
+            stateFilePath,
+            branchStateFilePath,
+            autoSnapshotCooldownMs: 120_000,
+            now: 5_000_000,
+          },
+        ),
+        handlePreToolUse(
+          { cwd: tempDir, toolCall: { name: 'write_file', args: { Path: 'src/b.ts' } } },
+          {
+            dataDir: stateDir,
+            stateFilePath,
+            branchStateFilePath,
+            autoSnapshotCooldownMs: 120_000,
+            now: 5_000_000,
+          },
+        ),
+      ]);
 
-    const refsOut = execFileSync(
-      'git',
-      ['for-each-ref', '--format=%(refname)', 'refs/vibeguard/snapshots'],
-      { cwd: tempDir, encoding: 'utf8' },
-    ).trim();
-    const refs = refsOut.length > 0 ? refsOut.split(/\r?\n/) : [];
-    expect(refs).toHaveLength(1);
+      const refsOut = execFileSync(
+        'git',
+        ['for-each-ref', '--format=%(refname)', 'refs/vibeguard/snapshots'],
+        { cwd: tempDir, encoding: 'utf8' },
+      ).trim();
+      const refs = refsOut.length > 0 ? refsOut.split(/\r?\n/) : [];
+      expect(refs).toHaveLength(1);
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 
   it('allows concurrent auto-snapshots across distinct workspaces sharing a cooldown state file', async () => {
@@ -404,6 +429,7 @@ describe('hookHandlers', () => {
         handlePreToolUse(
           { cwd: wsA, toolCall: { name: 'write_file', args: { Path: 'src/a.ts' } } },
           {
+            dataDir: tempDir,
             stateFilePath: sharedState,
             branchStateFilePath: sharedBranchState,
             autoSnapshotCooldownMs: 120_000,
@@ -413,6 +439,7 @@ describe('hookHandlers', () => {
         handlePreToolUse(
           { cwd: wsB, toolCall: { name: 'write_file', args: { Path: 'src/b.ts' } } },
           {
+            dataDir: tempDir,
             stateFilePath: sharedState,
             branchStateFilePath: sharedBranchState,
             autoSnapshotCooldownMs: 120_000,
