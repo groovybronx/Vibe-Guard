@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.14.1...vibeguard-antigravity-v0.15.0) (2026-12-06)
+
+
+### Features
+
+* add canonical doc schemas and structural health checks (F01) ([#30](https://github.com/groovybronx/Vibe-Guard/issues/30)) ([bff3318](https://github.com/groovybronx/Vibe-Guard/commit/bff3318d22fa88417bff3c299e4997a882ff59ac))
+
+
+### Bug Fixes
+
+* harden P0 security, performance, version sync, and MCP contracts ([#28](https://github.com/groovybronx/Vibe-Guard/issues/28)) ([2ad2b24](https://github.com/groovybronx/Vibe-Guard/commit/2ad2b2471e6ef3394d1038a5436c75c3092340b7))
+
 ## [0.14.1](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.14.0...vibeguard-antigravity-v0.14.1) (2026-12-05)
 
 
