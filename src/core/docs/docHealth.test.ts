@@ -494,4 +494,77 @@ describe('docHealth', () => {
       await rm(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('flags plan-missing-cleanup-section only on refactor/removal plans lacking [DELETE] or Cleanup', () => {
+    const refactorWithoutCleanup = [
+      '# Plan — Refactor Auth Layer',
+      '',
+      '**Type:** `refactor`',
+      '',
+      '## Goal Description',
+      'Replace legacy session store with stateless JWT.',
+      '',
+      '## Proposed Changes',
+      '- [MODIFY] `src/auth.ts`',
+      '- [ ] Migrate session helper',
+      '',
+      '## Verification Plan',
+      '- `npm test`',
+    ].join('\n');
+
+    expect(validateDocStructure('plan.md', refactorWithoutCleanup)).toContain(
+      'plan-missing-cleanup-section',
+    );
+
+    const refactorWithDelete = `${refactorWithoutCleanup}\n- [DELETE] \`src/legacySession.ts\``;
+    expect(validateDocStructure('plan.md', refactorWithDelete)).not.toContain(
+      'plan-missing-cleanup-section',
+    );
+
+    const refactorWithCleanupHeading = `${refactorWithoutCleanup}\n\n## Cleanup\n- Cleanup: None`;
+    expect(validateDocStructure('plan.md', refactorWithCleanupHeading)).not.toContain(
+      'plan-missing-cleanup-section',
+    );
+
+    const additiveFeatPlan = [
+      '# Plan — Add Export CSV Button',
+      '',
+      '**Type:** `feat`',
+      '',
+      '## Goal Description',
+      'Allow users to download filtered analytics as CSV.',
+      '',
+      '## Proposed Changes',
+      '- [NEW] `src/csvExport.ts`',
+      '- [ ] Implement CSV serializer',
+      '',
+      '## Verification Plan',
+      '- `npm test`',
+    ].join('\n');
+
+    expect(validateDocStructure('plan.md', additiveFeatPlan)).not.toContain(
+      'plan-missing-cleanup-section',
+    );
+  });
+
+  it('populates codeHygiene by default and skips it when checkCodeHygiene is false', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-dochealth-hygiene-'));
+    try {
+      await mkdir(path.join(tmpDir, 'src'), { recursive: true });
+      const bigBody = Array.from({ length: 510 }, (_, i) => `export const v${i} = ${i};`).join(
+        '\n',
+      );
+      await writeFile(path.join(tmpDir, 'src', 'monolith.ts'), `${bigBody}\n`, 'utf8');
+
+      const withHygiene = await inspectWorkspaceDocHealth(tmpDir);
+      expect(withHygiene.codeHygiene?.oversizedFiles).toEqual([
+        { filePath: 'src/monolith.ts', lineCount: 510 },
+      ]);
+
+      const withoutHygiene = await inspectWorkspaceDocHealth(tmpDir, { checkCodeHygiene: false });
+      expect(withoutHygiene.codeHygiene).toBeUndefined();
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

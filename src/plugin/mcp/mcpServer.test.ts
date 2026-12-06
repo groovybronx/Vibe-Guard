@@ -468,4 +468,32 @@ describe('mcpServer', () => {
       await Promise.all([client.close(), server.close()]);
     }
   });
+
+  it('includes Code hygiene oversized file count in vibeguard_cockpit text summary', async () => {
+    const projectDir = path.join(tempDir, 'hygiene-project');
+    mkdirSync(path.join(projectDir, 'src'), { recursive: true });
+    const bigBody = Array.from({ length: 505 }, (_, i) => `export const k${i} = ${i};`).join('\n');
+    writeFileSync(path.join(projectDir, 'src', 'huge.ts'), `${bigBody}\n`, 'utf8');
+
+    const server = createVibeGuardMcpServer({
+      dataDir,
+      defaultWorkspace: projectDir,
+      pluginRoot: pluginDir,
+      readAppHtml: async () => '<html></html>',
+    });
+    const client = new Client({ name: 'hygiene-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const callRes = await client.callTool({ name: 'vibeguard_cockpit', arguments: {} });
+      const contentItems = Array.isArray(callRes.content)
+        ? (callRes.content as Array<{ type?: string; text?: string }>)
+        : [];
+      const textBlock = contentItems.find((c) => c.type === 'text');
+      expect(textBlock?.text ?? '').toContain('Code hygiene: 1 oversized file(s) (>500 LOC)');
+    } finally {
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
 });

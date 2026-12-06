@@ -129,6 +129,7 @@ src/
 
 - **[NEW]** `<path/to/new-file>` — <File role>
 - **[MODIFY]** `<path/to/existing-file>` — <Specific change>
+- **[DELETE]** `<path/to/obsolete-file>` — <Why it is removed (or omit / write "Cleanup: None" if purely additive)>
 
 #### Execution Checklist
 

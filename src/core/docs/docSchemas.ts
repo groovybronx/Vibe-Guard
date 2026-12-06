@@ -17,6 +17,7 @@ interface DocSchemaDefinition {
   requireVibeGuardBlock?: boolean;
   requireCheckboxes?: boolean;
   checkBacklogPollution?: boolean;
+  checkRefactorCleanup?: boolean;
 }
 
 const FENCE_OPEN_REGEX = /^\s*(`{3,}|~{3,})/;
@@ -27,6 +28,11 @@ const UNCHECKED_CHECKBOX_REGEX = /^\s*[-*]\s+\[\s\]\s+.+$/;
 const PLACEHOLDER_LINE_REGEX = /^(?:#+\s*)?(?:TODO|TBD|WIP|\.{3})$/i;
 const BACKLOG_POLLUTION_HEADING_REGEX =
   /bug\s*fix|bugfix|hotfix|(?:code|security|qa)\s*audit|audit\s*(?:remediation|fix|fixes|finding|findings|backlog)|remediation|maintenance\s*backlog|\bpr\s*#?\d+|review\s*feedback|tech(?:nical)?\s*debt|changelog|patch\s*log/i;
+const REFACTOR_INTENT_REGEX =
+  /\b(refactor|refactoring|replace|replacing|decommission|decommissioning|remove|removing|deprecate|deprecating|migrate|migrating|slim-down|cleanup|remplacer|supprimer|migrer)\b/i;
+const PLAN_CLEANUP_HEADING_REGEX = /cleanup|deletion|removal|decommission|nettoyage|suppression/i;
+const PLAN_NO_DELETIONS_REGEX =
+  /(?:\b(?:cleanup|deletions?|removals?)\s*[:-]\s*(?:none|n\/a|0|aucune?)\b|\bno\s+deletions?\b)/i;
 
 const DOC_SCHEMAS: Record<SchemaDocKind, DocSchemaDefinition> = {
   'PRD.md': {
@@ -63,6 +69,7 @@ const DOC_SCHEMAS: Record<SchemaDocKind, DocSchemaDefinition> = {
       },
     ],
     requireCheckboxes: true,
+    checkRefactorCleanup: true,
   },
   'ARCHITECTURE.md': {
     requiredSections: [
@@ -211,6 +218,50 @@ function hasBacklogPollution(lines: readonly string[], hasActivePlan: boolean): 
   return false;
 }
 
+function hasMissingRefactorCleanup(lines: readonly string[]): boolean {
+  let hasRefactorIntent = false;
+  let inGoalSection = false;
+  let hasCleanupMarker = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (
+      trimmed.includes('[DELETE]') ||
+      /\[delete\]/i.test(trimmed) ||
+      PLAN_NO_DELETIONS_REGEX.test(trimmed)
+    ) {
+      hasCleanupMarker = true;
+    }
+
+    if (/^\*\*Type:\*\*/i.test(trimmed) && /\brefactor\b/i.test(trimmed)) {
+      hasRefactorIntent = true;
+    }
+
+    if (/^#\s+/.test(trimmed) && REFACTOR_INTENT_REGEX.test(trimmed)) {
+      hasRefactorIntent = true;
+    }
+
+    const headingMatch = HEADING_2_OR_3_REGEX.exec(trimmed);
+    if (headingMatch?.[1]) {
+      const headingText = headingMatch[1].trim();
+      if (PLAN_CLEANUP_HEADING_REGEX.test(headingText)) {
+        hasCleanupMarker = true;
+      }
+      if (REFACTOR_INTENT_REGEX.test(headingText)) {
+        hasRefactorIntent = true;
+      }
+      inGoalSection = /^(?:goal|objectif|overview|scope|summary|r[eé]sum[eé])/i.test(headingText);
+      continue;
+    }
+
+    if (inGoalSection && REFACTOR_INTENT_REGEX.test(trimmed)) {
+      hasRefactorIntent = true;
+    }
+  }
+
+  return hasRefactorIntent && !hasCleanupMarker;
+}
+
 /**
  * Validates the structural completeness and role boundaries of a canonical documentation file
  * when its content status is `ready`.
@@ -265,6 +316,10 @@ export function validateDocStructure(
 
   if (schema.checkBacklogPollution && hasBacklogPollution(lines, options?.hasActivePlan === true)) {
     warnings.push('prd-backlog-pollution');
+  }
+
+  if (schema.checkRefactorCleanup && hasMissingRefactorCleanup(lines)) {
+    warnings.push('plan-missing-cleanup-section');
   }
 
   return warnings;

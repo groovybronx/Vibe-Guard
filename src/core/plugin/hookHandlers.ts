@@ -9,6 +9,13 @@ import {
 } from '../fs/fsHelpers';
 import { GitClient } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
+import {
+  countSourceLines,
+  DEFAULT_OVERSIZED_FILE_LINES,
+  formatOversizedFilesSummary,
+  isSourceCodeFile,
+  type OversizedFileFinding,
+} from '../hygiene/codeHygiene';
 import { analyzeDocument, isSupportedRadarFile } from '../radar/analyzer';
 import { recordActiveWorkspace, resolvePluginDataDir } from './workspaceStore';
 
@@ -538,6 +545,16 @@ export async function handleSessionStart(
     }
   }
 
+  const oversizedFiles = health.codeHygiene?.oversizedFiles ?? [];
+  if (oversizedFiles.length > 0) {
+    const summary = formatOversizedFilesSummary(oversizedFiles);
+    if (summary) {
+      lines.push(
+        `Code hygiene: ${oversizedFiles.length} oversized source file(s) (>${health.codeHygiene?.thresholdLines ?? DEFAULT_OVERSIZED_FILE_LINES} LOC): ${summary} — prefer modular splits and dead-code checks when editing them.`,
+      );
+    }
+  }
+
   if (health.phase === 'empty-folder' || health.phase === 'needs-kickoff') {
     lines.push(
       'Guidance: If the user starts with a broad or vague idea, use the `vibeguard-kickoff` skill to frame PRD.md, ARCHITECTURE.md, README.md, and AGENTS.md before writing application code.',
@@ -744,7 +761,10 @@ export async function handlePreToolUse(
   if (FILE_MUTATION_TOOLS.has(toolName)) {
     const targetPath = String(args.Path ?? args.TargetFile ?? args.path ?? '');
     if (!isDocumentationOrConfigPath(targetPath)) {
-      const health = await inspectWorkspaceDocHealth(workspaceRoot, { checkBrokenPaths: false });
+      const health = await inspectWorkspaceDocHealth(workspaceRoot, {
+        checkBrokenPaths: false,
+        checkCodeHygiene: false,
+      });
       const now = options?.now ?? Date.now();
       const cooldownMs = options?.autoSnapshotCooldownMs ?? DEFAULT_COOLDOWN_MS;
       const stateFile =
@@ -811,13 +831,15 @@ export async function handleStop(
   const dirtyFiles = await git.getDirtyFiles();
   const radarSamples: string[] = [];
   let radarTotal = 0;
+  const oversizedDirty: OversizedFileFinding[] = [];
   for (const relPath of dirtyFiles.slice(0, 20)) {
     const normalizedRel = relPath.replace(/\\/g, '/');
-    if (
-      !isSupportedRadarFile(normalizedRel) ||
+    const isTestOrFixture =
       /\.(test|spec)\.[cm]?[jt]sx?$/i.test(normalizedRel) ||
-      /(^|\/)fixtures\//i.test(normalizedRel)
-    ) {
+      /(^|\/)fixtures\//i.test(normalizedRel);
+    const checkRadar = isSupportedRadarFile(normalizedRel) && !isTestOrFixture;
+    const checkHygiene = isSourceCodeFile(normalizedRel);
+    if (!checkRadar && !checkHygiene) {
       continue;
     }
     try {
@@ -829,13 +851,21 @@ export async function handleStop(
       if (content === null) {
         continue;
       }
-      const findings = await analyzeDocument(relPath, content);
-      for (const finding of findings) {
-        radarTotal += 1;
-        if (radarSamples.length < 3) {
-          radarSamples.push(
-            `${relPath}:${finding.range.start.line + 1} [${finding.severity}] ${finding.ruleId}`,
-          );
+      if (checkRadar) {
+        const findings = await analyzeDocument(relPath, content);
+        for (const finding of findings) {
+          radarTotal += 1;
+          if (radarSamples.length < 3) {
+            radarSamples.push(
+              `${relPath}:${finding.range.start.line + 1} [${finding.severity}] ${finding.ruleId}`,
+            );
+          }
+        }
+      }
+      if (checkHygiene) {
+        const lineCount = countSourceLines(content);
+        if (lineCount > DEFAULT_OVERSIZED_FILE_LINES) {
+          oversizedDirty.push({ filePath: normalizedRel, lineCount });
         }
       }
     } catch {
@@ -849,6 +879,17 @@ export async function handleStop(
       `VibeGuard Radar Stop Check: Found ${radarTotal} issue(s) in modified files (${radarSamples.join('; ')}). Review or fix before concluding.`,
     );
   }
+  if (oversizedDirty.length > 0) {
+    oversizedDirty.sort(
+      (a, b) => b.lineCount - a.lineCount || a.filePath.localeCompare(b.filePath),
+    );
+    const summary = formatOversizedFilesSummary(oversizedDirty);
+    if (summary) {
+      reminders.push(
+        `VibeGuard Hygiene Stop Check: Modified source file(s) exceed ${DEFAULT_OVERSIZED_FILE_LINES} LOC (${summary}). Consider splitting responsibilities and running dead-code/unused-export checks before concluding.`,
+      );
+    }
+  }
 
   const hasCodeChanges = dirtyFiles.some((file) => !isDocumentationOrConfigPath(file));
   if (hasCodeChanges) {
@@ -860,7 +901,10 @@ export async function handleStop(
       );
     });
     if (!planOrPrdTouched) {
-      const health = await inspectWorkspaceDocHealth(workspaceRoot, { checkBrokenPaths: false });
+      const health = await inspectWorkspaceDocHealth(workspaceRoot, {
+        checkBrokenPaths: false,
+        checkCodeHygiene: false,
+      });
       if (
         health.docs['PRD.md'].status === 'ready' &&
         health.prdProgress.total > 0 &&

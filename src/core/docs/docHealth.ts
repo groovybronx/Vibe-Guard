@@ -2,6 +2,7 @@ import { readdir } from 'node:fs/promises';
 import * as path from 'node:path';
 import { isEnoentError, readFileIfExists } from '../fs/fsHelpers';
 import { GitClient } from '../git/gitClient';
+import { type CodeHygieneReport, inspectWorkspaceCodeHygiene } from '../hygiene/codeHygiene';
 import { hasLefthookConfig } from '../setup/hooksGuard';
 import { hasWorkspaceQualityBaseline } from '../setup/workspaceQuality';
 import { type DetectedWorkspaceStacks, detectWorkspaceStacks } from '../stacks/stackRegistry';
@@ -56,6 +57,7 @@ export interface WorkspaceDocHealth {
   activePlanPath?: string | null;
   activePlanWarnings?: string[];
   structureWarningsCount?: number;
+  codeHygiene?: CodeHygieneReport;
 }
 
 const HEADING_REGEX = /^#{2,3}\s+(.+)$/;
@@ -195,7 +197,7 @@ async function findActivePlan(
  */
 export async function inspectWorkspaceDocHealth(
   workspaceRoot: string,
-  options?: { checkBrokenPaths?: boolean },
+  options?: { checkBrokenPaths?: boolean; checkCodeHygiene?: boolean },
 ): Promise<WorkspaceDocHealth> {
   const docNames: readonly TrackedDocFileName[] = [
     'PRD.md',
@@ -205,7 +207,9 @@ export async function inspectWorkspaceDocHealth(
     'CHANGELOG.md',
   ];
 
-  const [docContents, isGitRepo, hasEditorConfig, hasLefthook, stacks, activePlan] =
+  const checkCodeHygiene = options?.checkCodeHygiene !== false;
+
+  const [docContents, isGitRepo, hasEditorConfig, hasLefthook, stacks, activePlan, codeHygiene] =
     await Promise.all([
       Promise.all(docNames.map((name) => readFileIfExists(path.join(workspaceRoot, name)))),
       new GitClient(workspaceRoot).isRepository(),
@@ -213,6 +217,7 @@ export async function inspectWorkspaceDocHealth(
       hasLefthookConfig(workspaceRoot),
       detectWorkspaceStacks(workspaceRoot),
       findActivePlan(workspaceRoot),
+      checkCodeHygiene ? inspectWorkspaceCodeHygiene(workspaceRoot) : Promise.resolve(undefined),
     ]);
 
   const checkBrokenPaths = options?.checkBrokenPaths !== false;
@@ -283,5 +288,6 @@ export async function inspectWorkspaceDocHealth(
     activePlanPath,
     activePlanWarnings,
     structureWarningsCount,
+    ...(codeHygiene ? { codeHygiene } : {}),
   };
 }
