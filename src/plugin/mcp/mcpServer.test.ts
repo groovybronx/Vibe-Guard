@@ -88,11 +88,17 @@ describe('mcpServer', () => {
       const sc = callRes.structuredContent as {
         workspaceResolved?: boolean;
         phase?: string;
-        docHealth?: { prdProgress?: { done?: number } };
+        docHealth?: { prdProgress?: { done?: number }; structureWarningsCount?: number };
       };
       expect(sc.workspaceResolved).toBe(true);
       expect(sc.phase).toBe('needs-setup');
       expect(sc.docHealth?.prdProgress?.done).toBe(1);
+      expect(sc.docHealth?.structureWarningsCount).toBeGreaterThan(0);
+      const contentItems = Array.isArray(callRes.content)
+        ? (callRes.content as Array<{ type?: string; text?: string }>)
+        : [];
+      const textBlock = contentItems.find((c) => c.type === 'text');
+      expect(textBlock?.text ?? '').toContain('Doc warnings:');
     } finally {
       await Promise.all([client.close(), server.close()]);
     }

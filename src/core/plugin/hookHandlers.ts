@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import { inspectWorkspaceDocHealth } from '../docs/docHealth';
+import { formatDocStructureWarnings } from '../docs/docSchemas';
 import {
   atomicWriteFile,
   readBoundedWorkspaceFile,
@@ -517,6 +518,24 @@ export async function handleSessionStart(
 
   if (missingDocs.length > 0) {
     lines.push(`Missing docs: ${missingDocs.join(', ')}`);
+  }
+
+  if ((health.structureWarningsCount ?? 0) > 0) {
+    const entries: Array<{ file: string; warnings: readonly string[] }> = (
+      ['PRD.md', 'ARCHITECTURE.md', 'README.md', 'AGENTS.md'] as const
+    )
+      .map((name) => ({ file: name, warnings: health.docs[name].structureWarnings ?? [] }))
+      .filter((entry) => entry.warnings.length > 0);
+    if (health.activePlanPath && (health.activePlanWarnings?.length ?? 0) > 0) {
+      entries.push({
+        file: health.activePlanPath,
+        warnings: health.activePlanWarnings ?? [],
+      });
+    }
+    const summary = formatDocStructureWarnings(entries);
+    if (summary) {
+      lines.push(`Doc structure warnings (${health.structureWarningsCount}): ${summary}`);
+    }
   }
 
   if (health.phase === 'empty-folder' || health.phase === 'needs-kickoff') {
