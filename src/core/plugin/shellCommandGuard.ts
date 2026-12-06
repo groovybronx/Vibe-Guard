@@ -1,4 +1,10 @@
 import * as path from 'node:path';
+import {
+  extractCommandSubstitutions,
+  type ShellToken,
+  splitShellSegments,
+  tokenizeShellSegment,
+} from './shellTokenizer';
 
 const MAX_RECURSION_DEPTH = 4;
 
@@ -9,9 +15,25 @@ const GIT_VALUE_GLOBAL_FLAGS = flagSet(
 );
 const GIT_PUSH_VALUE_FLAGS = flagSet('-o --push-option --repo --receive-pack --exec');
 const GIT_RESTORE_VALUE_FLAGS = flagSet('-s --source');
-const WORKTREE_ALL_TARGETS = flagSet('. ./ :/');
+const DIRECT_WORKTREE_TARGETS = flagSet('. ./ :/ :/* * ** ./* ./**');
+const MAGIC_WORKTREE_REST_TARGETS = new Set([
+  '',
+  '.',
+  './',
+  '/',
+  '*',
+  '**',
+  '/*',
+  '/**',
+  './*',
+  './**',
+]);
 const SHELL_CONTROL_KEYWORDS = flagSet('if then else elif do while until !');
 const SHELL_INTERPRETERS = flagSet('sh bash zsh dash ksh ash');
+const FIND_EXEC_FLAGS = flagSet('-exec -execdir -ok -okdir');
+
+const CATASTROPHIC_LITERAL_RM_TARGETS = flagSet('/ ~ ~/ $HOME $HOME/ ${HOME} ${HOME}/');
+const ROOT_HOME_GLOB_PREFIXES = ['/', '~/', '$HOME/', '${HOME}/'] as const;
 
 const WRAPPER_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   sudo: flagSet('-u -g -C -h -p -r -t -T -U -D -R --user --group --host --prompt'),
@@ -27,165 +49,26 @@ const WRAPPER_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   builtin: new Set(),
 };
 
-function splitShellSegments(commandLine: string): string[] {
-  const segments: string[] = [];
-  let current = '';
-  let quote: "'" | '"' | null = null;
-  const flush = (): void => {
-    if (current.trim().length > 0) segments.push(current);
-    current = '';
-  };
-
-  for (let i = 0; i < commandLine.length; i += 1) {
-    const ch = commandLine[i] ?? '';
-    const next = commandLine[i + 1] ?? '';
-    if (quote !== null) {
-      if (quote === '"' && ch === '\\' && i + 1 < commandLine.length) {
-        current += ch + next;
-        i += 1;
-        continue;
-      }
-      if (ch === quote) quote = null;
-      current += ch;
-      continue;
-    }
-    if (ch === '\\' && i + 1 < commandLine.length) {
-      current += ch + next;
-      i += 1;
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      current += ch;
-      continue;
-    }
-    if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) {
-      flush();
-      i += 1;
-      continue;
-    }
-    if (ch === ';' || ch === '|' || ch === '\n' || ch === '\r') {
-      flush();
-      continue;
-    }
-    current += ch;
-  }
-  flush();
-  return segments;
-}
-
-function tokenizeShellSegment(segment: string): string[] {
-  const tokens: string[] = [];
-  let current = '';
-  let quote: "'" | '"' | null = null;
-  let hasToken = false;
-  const pushToken = (): void => {
-    if (hasToken) {
-      tokens.push(current);
-      current = '';
-      hasToken = false;
-    }
-  };
-
-  for (let i = 0; i < segment.length; i += 1) {
-    const ch = segment[i] ?? '';
-    if (quote !== null) {
-      if (quote === '"' && ch === '\\' && i + 1 < segment.length) {
-        current += segment[i + 1] ?? '';
-        i += 1;
-        continue;
-      }
-      if (ch === quote) quote = null;
-      else current += ch;
-      continue;
-    }
-    if (ch === '\\' && i + 1 < segment.length) {
-      current += segment[i + 1] ?? '';
-      i += 1;
-      hasToken = true;
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      hasToken = true;
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      pushToken();
-      continue;
-    }
-    current += ch;
-    hasToken = true;
-  }
-  pushToken();
-  return tokens;
-}
-
-function extractCommandSubstitutions(commandLine: string): string[] {
-  const nested: string[] = [];
-  let quote: "'" | '"' | null = null;
-  for (let i = 0; i < commandLine.length; i += 1) {
-    const ch = commandLine[i] ?? '';
-    if (quote === "'") {
-      if (ch === "'") quote = null;
-      continue;
-    }
-    if (ch === '\\' && i + 1 < commandLine.length) {
-      i += 1;
-      continue;
-    }
-    if (ch === '"') {
-      quote = quote === '"' ? null : '"';
-      continue;
-    }
-    if (quote === null && ch === "'") {
-      quote = "'";
-      continue;
-    }
-    if (ch === '$' && commandLine[i + 1] === '(') {
-      let depth = 1;
-      let j = i + 2;
-      while (j < commandLine.length && depth > 0) {
-        const inner = commandLine[j] ?? '';
-        if (inner === '\\' && j + 1 < commandLine.length) {
-          j += 2;
-          continue;
-        }
-        if (inner === '(') depth += 1;
-        else if (inner === ')') depth -= 1;
-        j += 1;
-      }
-      if (depth === 0) nested.push(commandLine.slice(i + 2, j - 1));
-      i = j - 1;
-      continue;
-    }
-    if (ch === '`') {
-      const endIdx = commandLine.indexOf('`', i + 1);
-      if (endIdx !== -1) {
-        nested.push(commandLine.slice(i + 1, endIdx));
-        i = endIdx;
-      }
-    }
-  }
-  return nested;
-}
-
-function stripGroupingChars(tokens: readonly string[]): string[] {
-  const cleaned: string[] = [];
+function stripGroupingChars(tokens: readonly ShellToken[]): ShellToken[] {
+  const cleaned: ShellToken[] = [];
   for (const raw of tokens) {
-    const stripped = raw.replace(/^[({]+/, '').replace(/[)}]+$/, '');
+    const stripped = raw.value.replace(/^[({]+/, '').replace(/[)}]+$/, '');
     if (stripped.length > 0) {
-      cleaned.push(stripped);
+      cleaned.push({ value: stripped, hasUnquotedGlob: raw.hasUnquotedGlob });
     }
   }
   return cleaned;
 }
 
-function skipWrapperArgs(wrapperName: string, tokens: readonly string[], startIdx: number): number {
+function skipWrapperArgs(
+  wrapperName: string,
+  tokens: readonly ShellToken[],
+  startIdx: number,
+): number {
   const valueFlags = WRAPPER_VALUE_FLAGS[wrapperName] ?? new Set<string>();
   let idx = startIdx;
   while (idx < tokens.length) {
-    const token = tokens[idx] ?? '';
+    const token = tokens[idx]?.value ?? '';
     if (token === '--') {
       idx += 1;
       break;
@@ -207,14 +90,14 @@ function skipWrapperArgs(wrapperName: string, tokens: readonly string[], startId
 }
 
 function unwrapCommandTokens(
-  rawTokens: readonly string[],
+  rawTokens: readonly ShellToken[],
   depth: number,
-): { binBase: string; args: string[] } | { nestedReason: string } | null {
+): { binBase: string; args: ShellToken[] } | { nestedReason: string } | null {
   const tokens = stripGroupingChars(rawTokens);
   let idx = 0;
 
   while (idx < tokens.length) {
-    const token = tokens[idx] ?? '';
+    const token = tokens[idx]?.value ?? '';
     const lower = token.toLowerCase();
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token) || SHELL_CONTROL_KEYWORDS.has(lower)) {
       idx += 1;
@@ -230,9 +113,9 @@ function unwrapCommandTokens(
     if (SHELL_INTERPRETERS.has(base)) {
       let shIdx = idx + 1;
       while (shIdx < tokens.length) {
-        const shTok = tokens[shIdx] ?? '';
+        const shTok = tokens[shIdx]?.value ?? '';
         if (shTok === '-c' || /^-[a-zA-Z]*c$/.test(shTok)) {
-          const script = tokens[shIdx + 1];
+          const script = tokens[shIdx + 1]?.value;
           const nestedReason = script ? isDestructiveShellCommandInternal(script, depth + 1) : null;
           if (nestedReason) return { nestedReason };
           break;
@@ -260,21 +143,31 @@ function isGitDirectoryTarget(target: string): boolean {
   );
 }
 
-const CATASTROPHIC_RM_TARGETS = flagSet(
-  '/ /* ~ ~/ ~/* $HOME $HOME/ $HOME/* ${HOME} ${HOME}/ ${HOME}/*',
-);
-
-function isCatastrophicRmTarget(target: string): boolean {
-  const normalized = target.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
-  return CATASTROPHIC_RM_TARGETS.has(normalized);
+function isCatastrophicRmTarget(token: ShellToken): boolean {
+  const normalized = token.value.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+  if (CATASTROPHIC_LITERAL_RM_TARGETS.has(normalized)) {
+    return true;
+  }
+  if (!token.hasUnquotedGlob) {
+    return false;
+  }
+  for (const prefix of ROOT_HOME_GLOB_PREFIXES) {
+    if (!normalized.startsWith(prefix)) continue;
+    const remainder = normalized.slice(prefix.length);
+    if (remainder.length > 0 && !remainder.includes('/') && /[*?[]/.test(remainder)) {
+      return true;
+    }
+  }
+  return false;
 }
 
-function inspectRmArgs(args: readonly string[]): string | null {
+function inspectRmArgs(args: readonly ShellToken[]): string | null {
   let hasRecursive = false;
   let afterDoubleDash = false;
-  const targets: string[] = [];
+  const targets: ShellToken[] = [];
 
-  for (const arg of args) {
+  for (const argToken of args) {
+    const arg = argToken.value;
     if (!afterDoubleDash && arg === '--') {
       afterDoubleDash = true;
       continue;
@@ -283,12 +176,12 @@ function inspectRmArgs(args: readonly string[]): string | null {
       if (arg === '--recursive' || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(arg)) hasRecursive = true;
       continue;
     }
-    targets.push(arg);
+    targets.push(argToken);
   }
   if (!hasRecursive) return null;
 
   for (const target of targets) {
-    if (isGitDirectoryTarget(target)) {
+    if (isGitDirectoryTarget(target.value)) {
       return 'VibeGuard: Removing .git will destroy all repository history and snapshots. Confirm if intentional.';
     }
     if (isCatastrophicRmTarget(target)) {
@@ -297,6 +190,26 @@ function inspectRmArgs(args: readonly string[]): string | null {
   }
 
   return null;
+}
+
+function isWholeWorktreeTarget(target: string): boolean {
+  const trimmed = target.trim();
+  if (DIRECT_WORKTREE_TARGETS.has(trimmed)) {
+    return true;
+  }
+  const magicMatch = /^:\(([^)]*)\)(.*)$/.exec(trimmed);
+  if (!magicMatch) {
+    return false;
+  }
+  const keywords = (magicMatch[1] ?? '')
+    .split(',')
+    .map((kw) => kw.trim().toLowerCase())
+    .filter((kw) => kw.length > 0);
+  if (keywords.some((kw) => kw === 'exclude' || kw.startsWith('!') || kw.startsWith('^'))) {
+    return false;
+  }
+  const rest = (magicMatch[2] ?? '').trim();
+  return MAGIC_WORKTREE_REST_TARGETS.has(rest);
 }
 
 function extractPushPositionalArgs(args: readonly string[]): string[] {
@@ -372,7 +285,7 @@ function inspectGitCheckout(args: readonly string[]): string | null {
   const doubleDashIdx = args.indexOf('--');
   if (doubleDashIdx !== -1) {
     const pathArgs = args.slice(doubleDashIdx + 1);
-    if (pathArgs.some((a) => WORKTREE_ALL_TARGETS.has(a))) {
+    if (pathArgs.some((a) => isWholeWorktreeTarget(a))) {
       return 'VibeGuard: `git checkout -- .` discards all local uncommitted work in the working tree. Consider creating a VibeGuard snapshot first.';
     }
     return null;
@@ -384,7 +297,7 @@ function inspectGitCheckout(args: readonly string[]): string | null {
   }
 
   const positional = args.filter((a) => !a.startsWith('-'));
-  if (positional.length > 0 && positional.every((a) => WORKTREE_ALL_TARGETS.has(a))) {
+  if (positional.length > 0 && positional.every((a) => isWholeWorktreeTarget(a))) {
     return 'VibeGuard: `git checkout -- .` discards all local uncommitted work in the working tree. Consider creating a VibeGuard snapshot first.';
   }
   return null;
@@ -419,13 +332,14 @@ function inspectGitRestore(args: readonly string[]): string | null {
   }
 
   const affectsWorktree = !hasStaged || hasWorktree;
-  if (affectsWorktree && positional.some((a) => WORKTREE_ALL_TARGETS.has(a))) {
+  if (affectsWorktree && positional.some((a) => isWholeWorktreeTarget(a))) {
     return 'VibeGuard: `git restore .` discards all local uncommitted work in the working tree. Consider creating a VibeGuard snapshot first.';
   }
   return null;
 }
 
-function inspectGitArgs(args: readonly string[]): string | null {
+function inspectGitArgs(rawArgs: readonly ShellToken[]): string | null {
+  const args = rawArgs.map((t) => t.value);
   let idx = 0;
   while (idx < args.length) {
     const token = args[idx] ?? '';
@@ -452,6 +366,42 @@ function inspectGitArgs(args: readonly string[]): string | null {
   return null;
 }
 
+function inspectFindArgs(args: readonly ShellToken[], depth: number): string | null {
+  if (depth > MAX_RECURSION_DEPTH) return null;
+  for (let i = 0; i < args.length; i += 1) {
+    const flag = args[i]?.value ?? '';
+    if (!FIND_EXEC_FLAGS.has(flag)) continue;
+    const execTokens: ShellToken[] = [];
+    let j = i + 1;
+    while (j < args.length) {
+      const tok = args[j]!;
+      if (tok.value === ';' || tok.value === '+') break;
+      execTokens.push(tok);
+      j += 1;
+    }
+    if (execTokens.length > 0) {
+      const nestedReason = inspectTokensForDestructiveCommand(execTokens, depth + 1);
+      if (nestedReason) return nestedReason;
+    }
+    i = j;
+  }
+  return null;
+}
+
+function inspectTokensForDestructiveCommand(
+  tokens: readonly ShellToken[],
+  depth: number,
+): string | null {
+  if (depth > MAX_RECURSION_DEPTH) return null;
+  const unwrapped = unwrapCommandTokens(tokens, depth);
+  if (!unwrapped) return null;
+  if ('nestedReason' in unwrapped) return unwrapped.nestedReason;
+  if (unwrapped.binBase === 'rm') return inspectRmArgs(unwrapped.args);
+  if (unwrapped.binBase === 'git') return inspectGitArgs(unwrapped.args);
+  if (unwrapped.binBase === 'find') return inspectFindArgs(unwrapped.args, depth);
+  return null;
+}
+
 function isDestructiveShellCommandInternal(commandLine: string, depth: number): string | null {
   if (depth > MAX_RECURSION_DEPTH) return null;
   const cmd = commandLine.trim();
@@ -463,16 +413,8 @@ function isDestructiveShellCommandInternal(commandLine: string, depth: number): 
   }
 
   for (const segment of splitShellSegments(cmd)) {
-    const unwrapped = unwrapCommandTokens(tokenizeShellSegment(segment), depth);
-    if (!unwrapped) continue;
-    if ('nestedReason' in unwrapped) return unwrapped.nestedReason;
-    if (unwrapped.binBase === 'rm') {
-      const reason = inspectRmArgs(unwrapped.args);
-      if (reason) return reason;
-    } else if (unwrapped.binBase === 'git') {
-      const reason = inspectGitArgs(unwrapped.args);
-      if (reason) return reason;
-    }
+    const reason = inspectTokensForDestructiveCommand(tokenizeShellSegment(segment), depth);
+    if (reason) return reason;
   }
   return null;
 }

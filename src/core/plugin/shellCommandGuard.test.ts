@@ -55,6 +55,26 @@ describe('shellCommandGuard', () => {
     expect(isDestructiveShellCommand('rm -rf /*')).not.toBeNull();
     expect(isDestructiveShellCommand('rm -rf ~')).not.toBeNull();
     expect(isDestructiveShellCommand('rm -rf $HOME')).not.toBeNull();
+    expect(isDestructiveShellCommand('rm -rf ~/?*')).not.toBeNull();
+    expect(isDestructiveShellCommand('rm -rf ~/[a-z]*')).not.toBeNull();
+    expect(isDestructiveShellCommand('rm -rf /?*')).not.toBeNull();
+    expect(isDestructiveShellCommand('rm -rf /[a-z]*')).not.toBeNull();
+    expect(isDestructiveShellCommand('rm -rf $HOME/?*')).not.toBeNull();
+    expect(isDestructiveShellCommand('rm -rf ${HOME}/[a-z]*')).not.toBeNull();
+    expect(isDestructiveShellCommand('rm -rf "$HOME"/?*')).not.toBeNull();
+
+    expect(isDestructiveShellCommand("git checkout -- ':(top)*'")).not.toBeNull();
+    expect(isDestructiveShellCommand("git restore ':(top)*'")).not.toBeNull();
+    expect(isDestructiveShellCommand("git restore ':/*'")).not.toBeNull();
+    expect(isDestructiveShellCommand("git restore ':(top,glob)**'")).not.toBeNull();
+    expect(isDestructiveShellCommand("git checkout -- '*'")).not.toBeNull();
+    expect(isDestructiveShellCommand("git restore '*'")).not.toBeNull();
+
+    expect(isDestructiveShellCommand('echo ok & rm -rf .git')).not.toBeNull();
+    expect(isDestructiveShellCommand('echo ok & git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('find . -exec rm -rf .git \\;')).not.toBeNull();
+    expect(isDestructiveShellCommand('find . -execdir rm -rf .git +')).not.toBeNull();
+    expect(isDestructiveShellCommand('find . -ok git reset --hard \\;')).not.toBeNull();
   });
 
   it('allows safe commands and ignores quoted text false positives', () => {
@@ -75,14 +95,26 @@ describe('shellCommandGuard', () => {
 
     expect(isDestructiveShellCommand('git checkout -- src/a.ts')).toBeNull();
     expect(isDestructiveShellCommand('git checkout -b feat/x')).toBeNull();
+    expect(isDestructiveShellCommand("git checkout -- ':(top)src/a.ts'")).toBeNull();
     expect(isDestructiveShellCommand('git restore src/a.ts')).toBeNull();
     expect(isDestructiveShellCommand('git restore --staged .')).toBeNull();
+    expect(isDestructiveShellCommand("git restore ':(glob)src/*.ts'")).toBeNull();
+    expect(isDestructiveShellCommand("git restore --staged ':(top)*'")).toBeNull();
 
     expect(isDestructiveShellCommand('rm -rf node_modules')).toBeNull();
     expect(isDestructiveShellCommand('rm -f .gitignore')).toBeNull();
     expect(isDestructiveShellCommand('rm -rf /tmp/foo')).toBeNull();
     expect(isDestructiveShellCommand('rm -rf ~/.cache/foo')).toBeNull();
     expect(isDestructiveShellCommand('rm -rf dist')).toBeNull();
+    expect(isDestructiveShellCommand("rm -rf '~/?*'")).toBeNull();
+    expect(isDestructiveShellCommand("rm -rf '/tmp/*'")).toBeNull();
+    expect(isDestructiveShellCommand('rm -rf /tmp/*')).toBeNull();
+    expect(isDestructiveShellCommand('rm -rf ~/.cache/*')).toBeNull();
+    expect(isDestructiveShellCommand('rm -rf dist/*')).toBeNull();
+
+    expect(isDestructiveShellCommand('npm test 2>&1')).toBeNull();
+    expect(isDestructiveShellCommand('echo ok >/dev/null 2>&1')).toBeNull();
+    expect(isDestructiveShellCommand("find . -name '*.ts' -exec echo {} \\;")).toBeNull();
 
     expect(isDestructiveShellCommand('git commit -m "docs: warn; rm -rf .git"')).toBeNull();
     expect(isDestructiveShellCommand('rg "git reset --hard|rm -rf .git"')).toBeNull();
