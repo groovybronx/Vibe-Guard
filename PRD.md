@@ -1,7 +1,7 @@
 # PRD — VibeGuard v2
 
-**Type :** Binôme **Plugin Antigravity** (IDE · App 2.0 · CLI) + **Extension IDE** (`.vsix`)  
-**Version :** 2.0 (refonte post-v0.10.0)  
+**Type :** Binôme **Plugin Antigravity** (IDE · App 2.0 · CLI) + **Extension IDE** (`.vsix`)
+**Version :** 2.0 (refonte post-v0.10.0)
 **Cible :** Vibecoders amateurs, créateurs _solo-builders_ et profils produit/design qui construisent leurs projets avec des agents IA et souhaitent adopter sans effort le workflow d'un développeur pro — du dossier vide jusqu'à la livraison.
 
 ---
@@ -15,7 +15,7 @@ Lorsqu'un vibecoder amateur démarre dans un dossier vide avec une idée vague, 
 3. **Perte de fil en cours de projet :** `PRD.md`, `README.md`, `CHANGELOG.md` et `AGENTS.md` dérivent ; l'utilisateur ne sait plus quelle étape est terminée ni quoi faire ensuite.
 4. **Fuites de secrets & régressions destructrices :** un secret hardcodé n'importe où dans le repo, un `force push`, ou une vague de modifications IA incontrôlée sans point de retour sain.
 
-**Proposition de valeur :**  
+**Proposition de valeur :**
 Agir comme un **chef d'orchestre de projet** qui structure le démarrage, configure automatiquement les **vrais outils standards de l'industrie** (GitHub Security APIs, Lefthook, Gitleaks, linters natifs, `release-please`) et s'intègre **nativement dans la boucle Antigravity** (Hooks, Skills, `/plan`, MCP App) — tout en offrant un **filet Git invisible** (Auto-Snapshot isolé, Blast Radius, Rollback 1 clic).
 
 ---
@@ -118,4 +118,4 @@ src/
 
 - [x] Rationaliser les workflows GitHub Actions (`.github/workflows/ci.yml`, `release-please.yml`, `release.yml`) pour éviter les déclenchements en double (reusable `workflow_call`, `npm audit --audit-level=high`, vérification `plugin/dist/*`, packaging plugin sans `.vsix`, `extra-files` pour `plugin/plugin.json` et `README.md`).
 - [x] Trancher l'hygiène Git des artefacts générés (`dist/`, `plugin/dist/` ignorés par `.gitignore` et générés en CI/release).
-- [ ] Effectuer la recette terrain complète du Plugin Antigravity (`plugin/`) dans Antigravity IDE, Antigravity 2.0 et `agy` CLI (suite à l'abandon du `.vsix`).
+- [x] Effectuer la recette terrain complète du Plugin Antigravity (`plugin/`) dans Antigravity IDE, Antigravity 2.0 et `agy` CLI (suite à l'abandon du `.vsix`).
