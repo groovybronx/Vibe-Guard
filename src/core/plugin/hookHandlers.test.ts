@@ -43,6 +43,9 @@ describe('hookHandlers', () => {
   });
 
   it('injects maintenance guidance on SessionStart when PRD.md is 100% complete', async () => {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+    writeFileSync(path.join(tempDir, '.editorconfig'), 'root = true\n', 'utf8');
+    writeFileSync(path.join(tempDir, 'lefthook.yml'), 'pre-commit:\n', 'utf8');
     writeFileSync(
       path.join(tempDir, 'PRD.md'),
       '# App PRD\n\n## MVP\n- [x] Init\n- [x] Add auth\n\nDetailed scope for the app.\n',
@@ -50,9 +53,25 @@ describe('hookHandlers', () => {
     );
     const out = await handleSessionStart({ cwd: tempDir });
     const msg = out.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(msg).toContain('Workspace phase: ready-for-release');
     expect(msg).toContain('2/2 (100%)');
     expect(msg).toContain('100% complete');
     expect(msg).toContain('maintenance mode');
+  });
+
+  it('prioritizes setup guidance on SessionStart when phase is needs-setup even if PRD.md is 100% complete', async () => {
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## MVP\n- [x] Init\n- [x] Add auth\n\nDetailed scope for the app.\n',
+      'utf8',
+    );
+    const out = await handleSessionStart({ cwd: tempDir });
+    const msg = out.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(msg).toContain('Workspace phase: needs-setup');
+    expect(msg).toContain('2/2 (100%)');
+    expect(msg).toContain('Missing setup baseline: Git, .editorconfig, lefthook.yml');
+    expect(msg).toContain('VibeGuard Setup Guard');
+    expect(msg).not.toContain('maintenance mode');
   });
 
   it('surfaces Doc structure warnings on SessionStart only when structural issues exist', async () => {

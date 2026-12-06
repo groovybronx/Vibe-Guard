@@ -211,16 +211,16 @@ export async function handleSessionStart(
     lines.push(
       'Guidance: If the user starts with a broad or vague idea, use the `vibeguard-kickoff` skill to frame PRD.md, ARCHITECTURE.md, README.md, and AGENTS.md before writing application code.',
     );
+  } else if (health.phase === 'needs-setup') {
+    lines.push(
+      'Guidance: Run VibeGuard Setup Guard (via the Cockpit or vibeguard-milestone) to initialize the missing workspace baseline before scaling up.',
+    );
   } else if (
     health.phase === 'ready-for-release' ||
     (health.prdProgress.total > 0 && health.prdProgress.done >= health.prdProgress.total)
   ) {
     lines.push(
       `Guidance: ${planLabel} is 100% complete. Stay in maintenance mode or use \`/plan\` to create a new plan under \`docs/plan/\` before building major new features.`,
-    );
-  } else if (health.phase === 'needs-setup') {
-    lines.push(
-      'Guidance: Run VibeGuard Setup Guard (via the Cockpit or vibeguard-milestone) to initialize the missing workspace baseline before scaling up.',
     );
   } else {
     lines.push(
