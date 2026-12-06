@@ -8,7 +8,6 @@ import {
 } from './blastRadius';
 
 const TEST_CONFIG: VibeGuardConfig = {
-  language: 'en',
   blastRadius: {
     warnFiles: 5,
     criticalFiles: 10,

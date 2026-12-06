@@ -345,45 +345,4 @@ export class GitClient {
     }
     return parsePorcelainStatusZ(result.stdout);
   }
-
-  /**
-   * Returns a bounded Git diff snippet for the working tree, or `git show --stat` for the latest
-   * commit when the working tree is clean. Never throws on Git errors.
-   */
-  public async getRecentDiffSnippet(maxLines = 80): Promise<string> {
-    if (maxLines <= 0) {
-      return '';
-    }
-    const isRepo = await this.isRepository();
-    if (!isRepo) {
-      return '';
-    }
-
-    const hasHead = await this.hasCommits();
-    const diffArgs = hasHead ? ['diff', 'HEAD', '--unified=3'] : ['diff', '--unified=3'];
-    const diffResult = await this.run(diffArgs);
-    const rawDiff = diffResult.ok ? diffResult.stdout.trim() : '';
-
-    if (rawDiff.length > 0) {
-      const lines = rawDiff.split(/\r?\n/);
-      return lines.slice(0, maxLines).join('\n');
-    }
-
-    if (!hasHead) {
-      return '';
-    }
-
-    const showResult = await this.run(['show', '--stat', '--oneline', '-n', '1', 'HEAD']);
-    if (!showResult.ok || showResult.stdout.trim().length === 0) {
-      return '';
-    }
-    return showResult.stdout.trim().split(/\r?\n/).slice(0, maxLines).join('\n');
-  }
-}
-
-/**
- * Convenience helper to extract a bounded recent Git diff snippet from `cwd`.
- */
-export async function getRecentDiffSnippet(cwd: string, maxLines = 80): Promise<string> {
-  return new GitClient(cwd).getRecentDiffSnippet(maxLines);
 }

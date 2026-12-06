@@ -59,8 +59,6 @@ export interface BlastRadiusThresholds {
   criticalDeletedLines: number;
 }
 
-export type LanguageSetting = 'auto' | 'en' | 'fr';
-
 export interface AutoSnapshotConfig {
   enabled: boolean;
   cooldownMs: number;
@@ -68,7 +66,6 @@ export interface AutoSnapshotConfig {
 }
 
 export interface VibeGuardConfig {
-  language: LanguageSetting;
   blastRadius: BlastRadiusThresholds;
   sensitivePaths: string[];
   radarDebounceMs: number;

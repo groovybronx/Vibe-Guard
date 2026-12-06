@@ -2,8 +2,6 @@ import * as path from 'node:path';
 import { fileExists, readFileIfExists } from '../fs/fsHelpers';
 import { evaluateEnvIgnoreCoverage } from './envGuard';
 
-export type SetupGuardLocale = 'en' | 'fr';
-
 export type SetupGuardItemStatus = 'ok' | 'missing' | 'warning';
 
 export type SetupGuardCategoryId =
@@ -48,7 +46,6 @@ export interface SetupGuardCard {
 }
 
 export interface SetupGuardEvaluationInput {
-  locale: SetupGuardLocale;
   isGitRepo: boolean;
   isEnvIgnored: boolean;
   criticalSecretsCount: number;
@@ -160,55 +157,38 @@ function finalizeCard(
  * Builds granular accordion cards for Setup Guard (shared by IDE Dashboard and MCP App).
  */
 export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGuardCard[] {
-  const fr = input.locale === 'fr';
-  const installLabel = fr ? 'Installer' : 'Install';
-  const fixLabel = fr ? 'Corriger' : 'Fix';
-  const configureAllLabel = fr ? 'Tout installer' : 'Install all';
+  const installLabel = 'Install';
+  const fixLabel = 'Fix';
+  const configureAllLabel = 'Install all';
 
   // 1. Git & Secrets (migrated auto-preflight checks)
   const gitSecretsItems: SetupGuardItem[] = [
     {
       id: 'git-repo',
-      label: fr ? 'Dépôt Git (main)' : 'Git repository (main)',
+      label: 'Git repository (main)',
       status: input.isGitRepo ? 'ok' : 'missing',
-      detail: input.isGitRepo
-        ? fr
-          ? 'Initialisé'
-          : 'Initialized'
-        : fr
-          ? 'Requis pour snapshots & Blast Radius'
-          : 'Required for snapshots & Blast Radius',
+      detail: input.isGitRepo ? 'Initialized' : 'Required for snapshots & Blast Radius',
       actionId: input.isGitRepo ? undefined : 'initGit',
       actionLabel: installLabel,
     },
     {
       id: 'env-gitignore',
-      label: fr ? '.env protégé (.gitignore)' : '.env protected (.gitignore)',
+      label: '.env protected (.gitignore)',
       status: input.isEnvIgnored ? 'ok' : 'missing',
-      detail: input.isEnvIgnored
-        ? fr
-          ? 'Fichiers .env exclus'
-          : '.env files excluded'
-        : fr
-          ? 'Exclure .env* pour éviter les fuites'
-          : 'Exclude .env* to prevent leaks',
+      detail: input.isEnvIgnored ? '.env files excluded' : 'Exclude .env* to prevent leaks',
       actionId: input.isEnvIgnored ? undefined : 'protectEnv',
       actionLabel: fixLabel,
     },
     {
       id: 'radar-secrets',
-      label: fr ? 'Aucun secret Radar critique' : 'No critical Radar secrets',
+      label: 'No critical Radar secrets',
       status: input.criticalSecretsCount === 0 ? 'ok' : 'warning',
       detail:
         input.criticalSecretsCount === 0
-          ? fr
-            ? 'Aucune fuite active'
-            : 'No active leaks'
-          : fr
-            ? `${input.criticalSecretsCount} secret(s) détecté(s)`
-            : `${input.criticalSecretsCount} secret(s) detected`,
+          ? 'No active leaks'
+          : `${input.criticalSecretsCount} secret(s) detected`,
       actionId: input.criticalSecretsCount > 0 ? 'scanRadar' : undefined,
-      actionLabel: fr ? 'Inspecter' : 'Inspect',
+      actionLabel: 'Inspect',
     },
   ];
 
@@ -219,12 +199,8 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
       label: '.editorconfig',
       status: input.hasEditorConfig ? 'ok' : 'missing',
       detail: input.hasEditorConfig
-        ? fr
-          ? 'Formatage universel actif'
-          : 'Universal formatting active'
-        : fr
-          ? 'Règles d’indentation multi-stack'
-          : 'Multi-stack indentation rules',
+        ? 'Universal formatting active'
+        : 'Multi-stack indentation rules',
       actionId: input.hasEditorConfig ? undefined : 'initWorkspaceQuality',
       actionLabel: installLabel,
     },
@@ -232,13 +208,7 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
       id: 'gitignore',
       label: '.gitignore',
       status: input.hasGitignore ? 'ok' : 'missing',
-      detail: input.hasGitignore
-        ? fr
-          ? 'Présent'
-          : 'Present'
-        : fr
-          ? 'Généré via API GitHub selon la stack'
-          : 'Generated via GitHub API for stack',
+      detail: input.hasGitignore ? 'Present' : 'Generated via GitHub API for stack',
       actionId: input.hasGitignore ? undefined : 'initWorkspaceQuality',
       actionLabel: installLabel,
     },
@@ -246,11 +216,7 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
       id: 'vscode-settings',
       label: '.vscode/settings.json',
       status: input.hasVscodeSettings ? 'ok' : 'missing',
-      detail: input.hasVscodeSettings
-        ? 'formatOnSave'
-        : fr
-          ? 'Ajoute formatOnSave + fins de ligne LF'
-          : 'Adds formatOnSave + LF endings',
+      detail: input.hasVscodeSettings ? 'formatOnSave' : 'Adds formatOnSave + LF endings',
       actionId: input.hasVscodeSettings ? undefined : 'initWorkspaceQuality',
       actionLabel: installLabel,
     },
@@ -258,13 +224,7 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
       id: 'vscode-extensions',
       label: '.vscode/extensions.json',
       status: input.hasVscodeExtensions ? 'ok' : 'missing',
-      detail: input.hasVscodeExtensions
-        ? fr
-          ? 'Extensions recommandées'
-          : 'Recommended extensions'
-        : fr
-          ? 'Linters recommandés pour la stack'
-          : 'Recommended stack linters',
+      detail: input.hasVscodeExtensions ? 'Recommended extensions' : 'Recommended stack linters',
       actionId: input.hasVscodeExtensions ? undefined : 'initWorkspaceQuality',
       actionLabel: installLabel,
     },
@@ -277,37 +237,25 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
       label: 'lefthook.yml',
       status: input.hasLefthookConfig ? 'ok' : 'missing',
       detail: input.hasLefthookConfig
-        ? fr
-          ? 'Pre-commit + Conventional Commits'
-          : 'Pre-commit + Conventional Commits'
-        : fr
-          ? 'Configuration hooks polyglottes'
-          : 'Polyglot hooks configuration',
+        ? 'Pre-commit + Conventional Commits'
+        : 'Polyglot hooks configuration',
       actionId: input.isGitRepo && !input.hasLefthookConfig ? 'initLefthook' : undefined,
       actionLabel: installLabel,
     },
     {
       id: 'lefthook-cli',
-      label: fr ? 'CLI lefthook' : 'lefthook CLI',
+      label: 'lefthook CLI',
       status: input.hasLefthookBinary ? 'ok' : 'missing',
-      detail: input.hasLefthookBinary
-        ? fr
-          ? 'Installé dans PATH'
-          : 'Installed in PATH'
-        : input.lefthookInstallCommand,
+      detail: input.hasLefthookBinary ? 'Installed in PATH' : input.lefthookInstallCommand,
       actionId: input.hasLefthookBinary ? undefined : 'installLefthookCli',
       actionLabel: installLabel,
       installCommand: input.hasLefthookBinary ? undefined : input.lefthookInstallCommand,
     },
     {
       id: 'gitleaks-cli',
-      label: fr ? 'CLI gitleaks' : 'gitleaks CLI',
+      label: 'gitleaks CLI',
       status: input.hasGitleaksBinary ? 'ok' : 'missing',
-      detail: input.hasGitleaksBinary
-        ? fr
-          ? 'Installé dans PATH'
-          : 'Installed in PATH'
-        : input.gitleaksInstallCommand,
+      detail: input.hasGitleaksBinary ? 'Installed in PATH' : input.gitleaksInstallCommand,
       actionId: input.hasGitleaksBinary ? undefined : 'installGitleaksCli',
       actionLabel: installLabel,
       installCommand: input.hasGitleaksBinary ? undefined : input.gitleaksInstallCommand,
@@ -318,15 +266,9 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
   const debugCiItems: SetupGuardItem[] = [
     {
       id: 'launch-config',
-      label: fr ? 'Debug F5 (.vscode/launch.json)' : 'F5 Debug (.vscode/launch.json)',
+      label: 'F5 Debug (.vscode/launch.json)',
       status: input.hasLaunchConfig ? 'ok' : 'missing',
-      detail: input.hasLaunchConfig
-        ? fr
-          ? 'Configuré'
-          : 'Configured'
-        : fr
-          ? 'Lancement rapide F5'
-          : 'One-key F5 launch',
+      detail: input.hasLaunchConfig ? 'Configured' : 'One-key F5 launch',
       actionId: input.hasLaunchConfig ? undefined : 'initDebugConfig',
       actionLabel: installLabel,
     },
@@ -336,11 +278,7 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
       id: 'github-ci',
       label: 'GitHub Actions CI',
       status: input.hasGithubWorkflow ? 'ok' : 'missing',
-      detail: input.hasGithubWorkflow
-        ? '.github/workflows/ci.yml'
-        : fr
-          ? 'Génère ci.yml pour la stack'
-          : 'Generates ci.yml for stack',
+      detail: input.hasGithubWorkflow ? '.github/workflows/ci.yml' : 'Generates ci.yml for stack',
       actionId: input.hasGithubWorkflow ? undefined : 'initGithubWorkflow',
       actionLabel: installLabel,
     });
@@ -350,11 +288,7 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
       id: 'release-guard',
       label: 'Release & Changelog',
       status: input.hasReleaseGuard ? 'ok' : 'missing',
-      detail: input.hasReleaseGuard
-        ? 'release-please + CHANGELOG.md'
-        : fr
-          ? 'Configure release-please'
-          : 'Configures release-please',
+      detail: input.hasReleaseGuard ? 'release-please + CHANGELOG.md' : 'Configures release-please',
       actionId: input.hasReleaseGuard ? undefined : 'initReleaseGuard',
       actionLabel: installLabel,
     });
@@ -364,13 +298,9 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
   const githubItems: SetupGuardItem[] = [
     {
       id: 'gh-cli',
-      label: fr ? 'CLI GitHub (gh)' : 'GitHub CLI (gh)',
+      label: 'GitHub CLI (gh)',
       status: input.hasGhBinary ? 'ok' : 'missing',
-      detail: input.hasGhBinary
-        ? fr
-          ? 'Installé dans PATH'
-          : 'Installed in PATH'
-        : input.ghInstallCommand,
+      detail: input.hasGhBinary ? 'Installed in PATH' : input.ghInstallCommand,
       actionId: input.hasGhBinary ? undefined : 'installGhCli',
       actionLabel: installLabel,
       installCommand: input.hasGhBinary ? undefined : input.ghInstallCommand,
@@ -379,15 +309,9 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
   if (input.isGitRepo) {
     githubItems.push({
       id: 'github-remote',
-      label: fr ? 'Remote GitHub (origin)' : 'GitHub remote (origin)',
+      label: 'GitHub remote (origin)',
       status: input.hasRemoteOrigin ? 'ok' : 'missing',
-      detail: input.hasRemoteOrigin
-        ? fr
-          ? 'Connecté'
-          : 'Connected'
-        : fr
-          ? 'Créer ou lier un dépôt GitHub'
-          : 'Create or link a GitHub repository',
+      detail: input.hasRemoteOrigin ? 'Connected' : 'Create or link a GitHub repository',
       actionId: input.hasRemoteOrigin ? undefined : 'initGithubRepo',
       actionLabel: installLabel,
     });
@@ -395,7 +319,7 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
   if (input.isGitRepo && input.hasRemoteOrigin) {
     githubItems.push({
       id: 'github-security',
-      label: fr ? 'Dependabot & Sécurité GitHub' : 'Dependabot & GitHub Security',
+      label: 'Dependabot & GitHub Security',
       status: input.hasDependabotConfig ? 'ok' : 'missing',
       detail: input.hasDependabotConfig
         ? '.github/dependabot.yml'
@@ -411,73 +335,49 @@ export function buildSetupGuardCards(input: SetupGuardEvaluationInput): SetupGua
       id: 'agents-file',
       label: 'AGENTS.md',
       status: input.hasAgentsMd ? 'ok' : 'missing',
-      detail: input.hasAgentsMd
-        ? fr
-          ? 'Présent'
-          : 'Present'
-        : fr
-          ? 'Créer AGENTS.md avec les règles projet'
-          : 'Create AGENTS.md with project rules',
+      detail: input.hasAgentsMd ? 'Present' : 'Create AGENTS.md with project rules',
       actionId: input.hasAgentsMd ? undefined : 'syncAgentsMd',
       actionLabel: installLabel,
     },
     {
       id: 'agents-rules',
-      label: fr ? 'Règles récurrentes synchronisées' : 'Recurring rules synced',
+      label: 'Recurring rules synced',
       status: input.pendingAgentsRuleCount === 0 ? 'ok' : 'missing',
       detail:
         input.pendingAgentsRuleCount === 0
-          ? fr
-            ? 'À jour'
-            : 'Up to date'
-          : fr
-            ? `${input.pendingAgentsRuleCount} nouvelle(s) règle(s) prête(s)`
-            : `${input.pendingAgentsRuleCount} new rule(s) ready`,
+          ? 'Up to date'
+          : `${input.pendingAgentsRuleCount} new rule(s) ready`,
       actionId: input.pendingAgentsRuleCount > 0 ? 'syncAgentsMd' : undefined,
-      actionLabel: fr ? 'Synchroniser' : 'Sync',
+      actionLabel: 'Sync',
     },
   ];
 
   const hasMissingQuality = qualityItems.some((item) => item.status !== 'ok');
 
   return [
-    finalizeCard('git-secrets', fr ? 'Git & Secrets' : 'Git & Secrets', gitSecretsItems, {
+    finalizeCard('git-secrets', 'Git & Secrets', gitSecretsItems, {
       globalActionId: !input.isGitRepo ? 'initGit' : !input.isEnvIgnored ? 'protectEnv' : undefined,
       globalActionLabel: !input.isGitRepo
-        ? fr
-          ? 'Initialiser Git'
-          : 'Initialize Git'
+        ? 'Initialize Git'
         : !input.isEnvIgnored
-          ? fr
-            ? 'Protéger .env'
-            : 'Protect .env'
+          ? 'Protect .env'
           : undefined,
     }),
-    finalizeCard('quality-stack', fr ? 'Qualité & Stack' : 'Quality & Stack', qualityItems, {
+    finalizeCard('quality-stack', 'Quality & Stack', qualityItems, {
       globalActionId: hasMissingQuality ? 'initWorkspaceQuality' : undefined,
       globalActionLabel: configureAllLabel,
     }),
-    finalizeCard(
-      'git-hooks',
-      fr ? 'Hooks Git (Lefthook + Gitleaks)' : 'Git Hooks (Lefthook + Gitleaks)',
-      hooksItems,
-      {
-        globalActionId: input.isGitRepo && !input.hasLefthookConfig ? 'initLefthook' : undefined,
-        globalActionLabel: fr ? 'Configurer hooks' : 'Setup hooks',
-      },
-    ),
-    finalizeCard('debug-ci', fr ? 'Debug & CI/CD' : 'Debug & CI/CD', debugCiItems),
-    finalizeCard('github-security', fr ? 'GitHub & Sécurité' : 'GitHub & Security', githubItems),
-    finalizeCard(
-      'agents-md',
-      fr ? 'Mémoire Agent (AGENTS.md)' : 'Agent Memory (AGENTS.md)',
-      agentsItems,
-      {
-        globalActionId:
-          !input.hasAgentsMd || input.pendingAgentsRuleCount > 0 ? 'syncAgentsMd' : undefined,
-        globalActionLabel: fr ? 'Synchroniser AGENTS.md' : 'Sync AGENTS.md',
-        badge: input.pendingAgentsRuleCount > 0 ? `${input.pendingAgentsRuleCount}` : undefined,
-      },
-    ),
+    finalizeCard('git-hooks', 'Git Hooks (Lefthook + Gitleaks)', hooksItems, {
+      globalActionId: input.isGitRepo && !input.hasLefthookConfig ? 'initLefthook' : undefined,
+      globalActionLabel: 'Setup hooks',
+    }),
+    finalizeCard('debug-ci', 'Debug & CI/CD', debugCiItems),
+    finalizeCard('github-security', 'GitHub & Security', githubItems),
+    finalizeCard('agents-md', 'Agent Memory (AGENTS.md)', agentsItems, {
+      globalActionId:
+        !input.hasAgentsMd || input.pendingAgentsRuleCount > 0 ? 'syncAgentsMd' : undefined,
+      globalActionLabel: 'Sync AGENTS.md',
+      badge: input.pendingAgentsRuleCount > 0 ? `${input.pendingAgentsRuleCount}` : undefined,
+    }),
   ];
 }
