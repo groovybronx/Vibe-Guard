@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -229,5 +229,44 @@ describe('SnapshotManager', () => {
 
     const badBranch = await git.addRemoteAndPush('https://github.com/org/repo.git', '--force');
     expect(badBranch.ok).toBe(false);
+  });
+
+  it('preserves staged sibling changes in a monorepo during subdirectory rollback', async () => {
+    const webDir = path.join(tempDir, 'packages', 'web');
+    const apiDir = path.join(tempDir, 'packages', 'api');
+    mkdirSync(webDir, { recursive: true });
+    mkdirSync(apiDir, { recursive: true });
+    writeFileSync(path.join(webDir, 'app.ts'), 'export const web = 1;\n', 'utf8');
+    writeFileSync(path.join(apiDir, 'server.ts'), 'export const api = 1;\n', 'utf8');
+    execFileSync('git', ['add', '-A'], { cwd: tempDir });
+    execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'feat: add packages'], { cwd: tempDir });
+
+    const webManager = new SnapshotManager(new GitClient(webDir));
+    writeFileSync(path.join(webDir, 'app.ts'), 'export const web = 2;\n', 'utf8');
+    const snap = await webManager.createSnapshot('manual');
+    expect(snap).not.toBeNull();
+
+    writeFileSync(path.join(webDir, 'app.ts'), 'export const web = 99;\n', 'utf8');
+
+    // Stage an index-only change and a new file in the sibling `packages/api` directory
+    writeFileSync(path.join(apiDir, 'server.ts'), 'export const api = 2;\n', 'utf8');
+    execFileSync('git', ['add', 'packages/api/server.ts'], { cwd: tempDir });
+    writeFileSync(path.join(apiDir, 'server.ts'), 'export const api = 1;\n', 'utf8');
+    writeFileSync(path.join(apiDir, 'staged-only.ts'), 'export const stagedOnly = true;\n', 'utf8');
+    execFileSync('git', ['add', 'packages/api/staged-only.ts'], { cwd: tempDir });
+
+    const rb = await webManager.rollbackToSnapshot(snap!.ref);
+    expect(rb.restored).toBe(true);
+    expect(readFileSync(path.join(webDir, 'app.ts'), 'utf8')).toBe('export const web = 2;\n');
+
+    const stagedFiles = execFileSync('git', ['diff', '--cached', '--name-only'], {
+      cwd: tempDir,
+      encoding: 'utf8',
+    })
+      .trim()
+      .split(/\r?\n/);
+    expect(stagedFiles).toContain('packages/api/server.ts');
+    expect(stagedFiles).toContain('packages/api/staged-only.ts');
+    expect(stagedFiles).not.toContain('packages/web/app.ts');
   });
 });

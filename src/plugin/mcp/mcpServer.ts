@@ -13,12 +13,14 @@ import {
   getCockpitSnapshot,
   runCockpitAction,
 } from '../../core/cockpit/cockpitService';
-import { isPathWithinDirectory } from '../../core/fs/fsHelpers';
+import { isPathWithinDirectory, resolveCanonicalPath } from '../../core/fs/fsHelpers';
 import {
   isExistingDirectory,
   isPluginDirectory,
+  isSameDirectory,
   loadWorkspaceRegistry,
   recordActiveWorkspace,
+  recordUserSelectedWorkspace,
   resolvePluginDataDir,
 } from '../../core/plugin/workspaceStore';
 import { detectExternalTools, type ExternalToolsStatus } from '../../core/setup/hooksGuard';
@@ -51,7 +53,29 @@ const SENSITIVE_HOME_SEGMENTS = new Set([
   '.gemini',
   '.npm',
   '.git',
+  'library',
+  '.docker',
+  '.local',
+  '.password-store',
+  '.pki',
+  '.netrc',
 ]);
+
+async function isSensitiveHomePath(candidatePath: string, homeDir: string): Promise<boolean> {
+  try {
+    const [canonHome, canonCandidate] = await Promise.all([
+      realpath(path.resolve(homeDir)),
+      realpath(path.resolve(candidatePath)),
+    ]);
+    const rel = path.relative(canonHome, canonCandidate);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      return false;
+    }
+    return rel.split(path.sep).some((seg) => SENSITIVE_HOME_SEGMENTS.has(seg.toLowerCase()));
+  } catch {
+    return false;
+  }
+}
 
 async function validateUserSelectedHomeWorkspace(
   candidatePath: string,
@@ -264,7 +288,10 @@ export function createVibeGuardMcpServer(options?: {
 
   async function resolveWorkspaceContext(
     requested?: string,
-    resolveOptions?: { allowUserSelectedPath?: boolean },
+    resolveOptions?: {
+      allowUserSelectedPath?: boolean;
+      allowExactUserSelectedMatch?: boolean;
+    },
   ): Promise<{
     workspaceRoot: string | null;
     availableWorkspaces: string[];
@@ -286,6 +313,20 @@ export function createVibeGuardMcpServer(options?: {
         !registryWorkspaces.includes(resolved)
       ) {
         registryWorkspaces.push(resolved);
+      }
+    }
+
+    const userSelectedWorkspaces: string[] = [];
+    for (const candidate of registry.userSelectedWorkspaces) {
+      if (!candidate) {
+        continue;
+      }
+      const resolved = path.resolve(candidate);
+      if (
+        !(await isPluginDirectory(resolved, pluginRoot)) &&
+        !userSelectedWorkspaces.includes(resolved)
+      ) {
+        userSelectedWorkspaces.push(resolved);
       }
     }
 
@@ -326,6 +367,14 @@ export function createVibeGuardMcpServer(options?: {
         addTrustedRoot(resolvedDefault);
       }
     }
+    if (
+      resolveOptions?.allowUserSelectedPath === true ||
+      resolveOptions?.allowExactUserSelectedMatch === true
+    ) {
+      for (const r of userSelectedWorkspaces) {
+        addAvailable(r);
+      }
+    }
 
     let selected: string | null = null;
 
@@ -352,6 +401,14 @@ export function createVibeGuardMcpServer(options?: {
           rejectionReason: 'Requested workspacePath does not exist or is not a directory.',
         };
       }
+      if (await isSensitiveHomePath(resolvedReq, resolvedHomeDir)) {
+        return {
+          workspaceRoot: null,
+          availableWorkspaces,
+          rejectionReason:
+            'Sensitive hidden directory cannot be selected as a VibeGuard workspace.',
+        };
+      }
 
       let isAuthorized = false;
       for (const root of trustedRoots) {
@@ -361,8 +418,25 @@ export function createVibeGuardMcpServer(options?: {
         }
       }
 
-      if (!isAuthorized) {
-        if (resolveOptions?.allowUserSelectedPath === true) {
+      if (isAuthorized) {
+        selected = resolvedReq;
+        addAvailable(resolvedReq);
+        await recordActiveWorkspace(dataDir, resolvedReq, { pluginRoot });
+      } else {
+        let exactUserSelected = false;
+        if (resolveOptions?.allowExactUserSelectedMatch === true) {
+          for (const entry of userSelectedWorkspaces) {
+            if (await isSameDirectory(resolvedReq, entry)) {
+              exactUserSelected = true;
+              break;
+            }
+          }
+        }
+
+        if (exactUserSelected) {
+          selected = await resolveCanonicalPath(resolvedReq);
+          addAvailable(selected);
+        } else if (resolveOptions?.allowUserSelectedPath === true) {
           const validation = await validateUserSelectedHomeWorkspace(resolvedReq, resolvedHomeDir);
           if (!validation.allowed || !validation.canonicalPath) {
             return {
@@ -375,7 +449,7 @@ export function createVibeGuardMcpServer(options?: {
           }
           selected = validation.canonicalPath;
           addAvailable(validation.canonicalPath);
-          await recordActiveWorkspace(dataDir, validation.canonicalPath, { pluginRoot });
+          await recordUserSelectedWorkspace(dataDir, validation.canonicalPath, { pluginRoot });
         } else {
           return {
             workspaceRoot: null,
@@ -386,10 +460,6 @@ export function createVibeGuardMcpServer(options?: {
                 : 'Requested workspacePath is outside authorized MCP roots and registered workspaces.',
           };
         }
-      } else {
-        selected = resolvedReq;
-        addAvailable(resolvedReq);
-        await recordActiveWorkspace(dataDir, resolvedReq, { pluginRoot });
       }
     }
 
@@ -408,6 +478,16 @@ export function createVibeGuardMcpServer(options?: {
 
     if (!selected && registryWorkspaces.length > 0 && registryWorkspaces[0]) {
       selected = registryWorkspaces[0];
+    }
+
+    if (
+      !selected &&
+      (resolveOptions?.allowUserSelectedPath === true ||
+        resolveOptions?.allowExactUserSelectedMatch === true) &&
+      userSelectedWorkspaces.length > 0 &&
+      userSelectedWorkspaces[0]
+    ) {
+      selected = userSelectedWorkspaces[0];
     }
 
     if (!selected) {
@@ -549,8 +629,10 @@ export function createVibeGuardMcpServer(options?: {
       },
     },
     async ({ workspacePath, action }) => {
-      const { workspaceRoot, availableWorkspaces, rejectionReason } =
-        await resolveWorkspaceContext(workspacePath);
+      const { workspaceRoot, availableWorkspaces, rejectionReason } = await resolveWorkspaceContext(
+        workspacePath,
+        { allowExactUserSelectedMatch: true },
+      );
       if (!workspaceRoot) {
         const externalTools = await detectExternalTools();
         const unresolved = buildUnresolvedSnapshot(

@@ -296,4 +296,34 @@ describe('cockpitService', () => {
       invalidateWorkspaceRadarCache();
     }
   });
+
+  it('does not repopulate cache from an in-flight scan invalidated mid-execution', async () => {
+    invalidateWorkspaceRadarCache();
+    writeFileSync(path.join(tempDir, 'clean.ts'), 'export const ok = 1;\n', 'utf8');
+
+    const origCollect = radarAnalyzer.collectWorkspaceRadarFiles;
+    let callCount = 0;
+    const spy = vi
+      .spyOn(radarAnalyzer, 'collectWorkspaceRadarFiles')
+      .mockImplementation(async (root) => {
+        callCount += 1;
+        if (callCount === 1) {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        }
+        return origCollect(root);
+      });
+
+    try {
+      const inFlight = getCockpitSnapshot(tempDir);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      invalidateWorkspaceRadarCache(tempDir);
+      await inFlight;
+
+      await getCockpitSnapshot(tempDir);
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+      invalidateWorkspaceRadarCache();
+    }
+  });
 });

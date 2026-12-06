@@ -28,16 +28,22 @@ interface RadarCacheEntry {
 }
 
 const radarScanCache = new Map<string, RadarCacheEntry>();
+let globalCacheGeneration = 0;
+const radarCacheGeneration = new Map<string, number>();
 
 /**
  * Invalidates the cached Radar workspace scan for `workspaceRoot`, or clears all entries when omitted.
  */
 export function invalidateWorkspaceRadarCache(workspaceRoot?: string): void {
   if (workspaceRoot === undefined) {
+    globalCacheGeneration += 1;
     radarScanCache.clear();
+    radarCacheGeneration.clear();
     return;
   }
-  radarScanCache.delete(path.resolve(workspaceRoot));
+  const key = path.resolve(workspaceRoot);
+  radarScanCache.delete(key);
+  radarCacheGeneration.set(key, (radarCacheGeneration.get(key) ?? 0) + 1);
 }
 
 /**
@@ -48,6 +54,8 @@ export async function runWorkspaceRadarScan(
   options?: { bypassCache?: boolean; now?: number },
 ): Promise<WorkspaceRadarScanResult> {
   const cacheKey = path.resolve(workspaceRoot);
+  const startGlobalGen = globalCacheGeneration;
+  const startKeyGen = radarCacheGeneration.get(cacheKey) ?? 0;
   const now = options?.now ?? Date.now();
   if (!options?.bypassCache) {
     const cached = radarScanCache.get(cacheKey);
@@ -126,10 +134,15 @@ export async function runWorkspaceRadarScan(
     recommendedRules: deriveRecommendedRules(trackerState, 2),
   };
 
-  radarScanCache.set(cacheKey, {
-    expiresAt: now + RADAR_CACHE_TTL_MS,
-    result,
-  });
+  if (
+    globalCacheGeneration === startGlobalGen &&
+    (radarCacheGeneration.get(cacheKey) ?? 0) === startKeyGen
+  ) {
+    radarScanCache.set(cacheKey, {
+      expiresAt: now + RADAR_CACHE_TTL_MS,
+      result,
+    });
+  }
 
   return result;
 }

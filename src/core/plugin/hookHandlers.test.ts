@@ -69,9 +69,23 @@ describe('hookHandlers', () => {
     expect(isDestructiveShellCommand('git reset --hard HEAD~1')).not.toBeNull();
     expect(isDestructiveShellCommand('git reset --hard origin/main')).not.toBeNull();
     expect(isDestructiveShellCommand('git -C /repo reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand("sh -c 'git push --force origin main'")).not.toBeNull();
+    expect(isDestructiveShellCommand('bash -lc "git reset --hard"')).not.toBeNull();
+    expect(isDestructiveShellCommand('env FOO=1 git reset --hard origin/main')).not.toBeNull();
+    expect(isDestructiveShellCommand('sudo -u deploy git push -f origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('doas -u root git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('time git push --force origin main')).not.toBeNull();
+    expect(isDestructiveShellCommand('nohup git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('nice -n 5 git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('timeout 10 git reset --hard')).not.toBeNull();
+    expect(isDestructiveShellCommand('if true; then git push -f origin main; fi')).not.toBeNull();
+    expect(isDestructiveShellCommand('(git reset --hard)')).not.toBeNull();
+    expect(isDestructiveShellCommand('echo $(git reset --hard)')).not.toBeNull();
     expect(isDestructiveShellCommand('rm -r -f .git')).not.toBeNull();
     expect(isDestructiveShellCommand('rm -fr .git')).not.toBeNull();
     expect(isDestructiveShellCommand('rm --recursive --force ./repo/.git')).not.toBeNull();
+    expect(isDestructiveShellCommand("sh -c 'git push --force-with-lease origin main'")).toBeNull();
+    expect(isDestructiveShellCommand('env FOO=1 git status')).toBeNull();
     expect(isDestructiveShellCommand('git push --force-with-lease origin main')).toBeNull();
     expect(isDestructiveShellCommand('git push --force-with-lease origin feat/x')).toBeNull();
     expect(isDestructiveShellCommand('git push origin main')).toBeNull();
@@ -361,5 +375,63 @@ describe('hookHandlers', () => {
     ).trim();
     const refs = refsOut.length > 0 ? refsOut.split(/\r?\n/) : [];
     expect(refs).toHaveLength(1);
+  });
+
+  it('allows concurrent auto-snapshots across distinct workspaces sharing a cooldown state file', async () => {
+    const wsA = mkdtempSync(path.join(os.tmpdir(), 'vg-ws-a-'));
+    const wsB = mkdtempSync(path.join(os.tmpdir(), 'vg-ws-b-'));
+    try {
+      for (const ws of [wsA, wsB]) {
+        execFileSync('git', ['init', '-b', 'main'], { cwd: ws });
+        execFileSync('git', ['config', 'user.email', 'test@vibeguard.dev'], { cwd: ws });
+        execFileSync('git', ['config', 'user.name', 'VibeGuard Test'], { cwd: ws });
+        execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: ws });
+        writeFileSync(
+          path.join(ws, 'PRD.md'),
+          '# App PRD\n\n## MVP\n- [ ] Build core\n\nDetailed scope for the app.\n',
+          'utf8',
+        );
+        writeFileSync(path.join(ws, 'app.ts'), 'export const v = 1;\n', 'utf8');
+        execFileSync('git', ['add', '-A'], { cwd: ws });
+        execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: ws });
+        writeFileSync(path.join(ws, 'app.ts'), 'export const v = 2;\n', 'utf8');
+      }
+
+      const sharedState = path.join(tempDir, 'shared-autosnap.json');
+      const sharedBranchState = path.join(tempDir, 'shared-branch.json');
+
+      await Promise.all([
+        handlePreToolUse(
+          { cwd: wsA, toolCall: { name: 'write_file', args: { Path: 'src/a.ts' } } },
+          {
+            stateFilePath: sharedState,
+            branchStateFilePath: sharedBranchState,
+            autoSnapshotCooldownMs: 120_000,
+            now: 7_000_000,
+          },
+        ),
+        handlePreToolUse(
+          { cwd: wsB, toolCall: { name: 'write_file', args: { Path: 'src/b.ts' } } },
+          {
+            stateFilePath: sharedState,
+            branchStateFilePath: sharedBranchState,
+            autoSnapshotCooldownMs: 120_000,
+            now: 7_000_000,
+          },
+        ),
+      ]);
+
+      for (const ws of [wsA, wsB]) {
+        const refsOut = execFileSync(
+          'git',
+          ['for-each-ref', '--format=%(refname)', 'refs/vibeguard/snapshots'],
+          { cwd: ws, encoding: 'utf8' },
+        ).trim();
+        expect(refsOut.length > 0 ? refsOut.split(/\r?\n/) : []).toHaveLength(1);
+      }
+    } finally {
+      rmSync(wsA, { recursive: true, force: true });
+      rmSync(wsB, { recursive: true, force: true });
+    }
   });
 });

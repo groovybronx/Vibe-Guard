@@ -334,18 +334,25 @@ describe('mcpServer', () => {
     }
   });
 
-  it('allows human-triggered vibeguard_app_refresh on safe home subdirectories while blocking sensitive paths and model-side cold-start escapes', async () => {
+  it('allows human-triggered vibeguard_app_refresh on safe home subdirectories without escalating model-callable roots or descendant access', async () => {
     const fakeHome = path.join(tempDir, 'fake-home');
     const safeProject = path.join(fakeHome, 'projects', 'demo-app');
+    const nestedSub = path.join(safeProject, 'nested-sub');
     const otherProject = path.join(fakeHome, 'projects', 'other-app');
     const sshDir = path.join(fakeHome, '.ssh');
     const sshKeysDir = path.join(sshDir, 'keys');
+    const libraryDir = path.join(fakeHome, 'Library');
+    const dockerDir = path.join(fakeHome, '.docker');
+    const nestedSsh = path.join(fakeHome, 'projects', '.ssh');
     const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'vg-mcp-etc-'));
     const symlinkEscape = path.join(fakeHome, 'escape-link');
 
-    mkdirSync(safeProject, { recursive: true });
+    mkdirSync(nestedSub, { recursive: true });
     mkdirSync(otherProject, { recursive: true });
     mkdirSync(sshKeysDir, { recursive: true });
+    mkdirSync(libraryDir, { recursive: true });
+    mkdirSync(dockerDir, { recursive: true });
+    mkdirSync(nestedSsh, { recursive: true });
     symlinkSync(outsideDir, symlinkEscape);
 
     const prevCwd = process.cwd();
@@ -371,8 +378,16 @@ describe('mcpServer', () => {
         (modelRejected.structuredContent as { workspaceResolved?: boolean }).workspaceResolved,
       ).toBe(false);
 
-      // Human-triggered vibeguard_app_refresh rejects home root, ~/.ssh, outside dirs, and symlink escapes
-      for (const blockedPath of [fakeHome, sshDir, sshKeysDir, outsideDir, symlinkEscape]) {
+      // Human-triggered vibeguard_app_refresh rejects home root, ~/.ssh, ~/Library, ~/.docker, outside dirs, and symlink escapes
+      for (const blockedPath of [
+        fakeHome,
+        sshDir,
+        sshKeysDir,
+        libraryDir,
+        dockerDir,
+        outsideDir,
+        symlinkEscape,
+      ]) {
         const res = await client.callTool({
           name: 'vibeguard_app_refresh',
           arguments: { workspacePath: blockedPath },
@@ -382,7 +397,7 @@ describe('mcpServer', () => {
         );
       }
 
-      // Human-triggered vibeguard_app_refresh accepts safe home subdirectory and persists it
+      // Human-triggered vibeguard_app_refresh accepts safe home subdirectory
       const okRefresh = await client.callTool({
         name: 'vibeguard_app_refresh',
         arguments: { workspacePath: safeProject },
@@ -394,12 +409,53 @@ describe('mcpServer', () => {
       expect(okSc.workspaceResolved).toBe(true);
       expect(okSc.workspaceRoot).toBe(realpathSync(safeProject));
 
-      // Subsequent vibeguard_app_action works on the persisted workspace
+      // Model-side vibeguard_cockpit STILL cannot access safeProject after vibeguard_app_refresh
+      const modelStillRejected = await client.callTool({
+        name: 'vibeguard_cockpit',
+        arguments: { workspacePath: safeProject },
+      });
+      expect(
+        (modelStillRejected.structuredContent as { workspaceResolved?: boolean }).workspaceResolved,
+      ).toBe(false);
+
+      // Exact match in vibeguard_app_action works, but descendant directory is rejected
       const actionRes = await client.callTool({
         name: 'vibeguard_app_action',
         arguments: { workspacePath: safeProject, action: 'protectEnv' },
       });
       expect((actionRes.structuredContent as { ok?: boolean }).ok).toBe(true);
+
+      const descendantActionRes = await client.callTool({
+        name: 'vibeguard_app_action',
+        arguments: { workspacePath: nestedSub, action: 'protectEnv' },
+      });
+      expect((descendantActionRes.structuredContent as { ok?: boolean }).ok).toBe(false);
+
+      // Even if a parent is a trusted defaultWorkspace, sensitive segments inside it are blocked
+      const trustedParentServer = createVibeGuardMcpServer({
+        dataDir,
+        defaultWorkspace: path.join(fakeHome, 'projects'),
+        pluginRoot: pluginDir,
+        homeDir: fakeHome,
+        readAppHtml: async () => '<html></html>',
+      });
+      const trustedClient = new Client({ name: 'trusted-client', version: '1.0.0' });
+      const [tcTransport, tsTransport] = InMemoryTransport.createLinkedPair();
+      await Promise.all([
+        trustedParentServer.connect(tsTransport),
+        trustedClient.connect(tcTransport),
+      ]);
+      try {
+        const sensitiveChild = await trustedClient.callTool({
+          name: 'vibeguard_cockpit',
+          arguments: { workspacePath: nestedSsh },
+        });
+        expect(
+          (sensitiveChild.structuredContent as { workspaceResolved?: boolean }).workspaceResolved,
+        ).toBe(false);
+      } finally {
+        await Promise.all([trustedClient.close(), trustedParentServer.close()]);
+      }
     } finally {
       process.chdir(prevCwd);
       rmSync(outsideDir, { recursive: true, force: true });

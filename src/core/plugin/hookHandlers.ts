@@ -202,16 +202,149 @@ function tokenizeShellSegment(segment: string): string[] {
   return tokens;
 }
 
-function extractGitSubcommand(
-  tokens: readonly string[],
-): { subcommand: string; args: string[] } | null {
-  let idx = 0;
+const SHELL_CONTROL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!']);
+
+const SHELL_INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash']);
+
+const WRAPPER_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
+  sudo: new Set([
+    '-u',
+    '-g',
+    '-C',
+    '-h',
+    '-p',
+    '-r',
+    '-t',
+    '-T',
+    '-U',
+    '-D',
+    '-R',
+    '--user',
+    '--group',
+    '--host',
+    '--prompt',
+  ]),
+  doas: new Set(['-u', '-C']),
+  env: new Set(['-u', '-C', '-S', '--unset', '--chdir', '--split-string']),
+  nice: new Set(['-n', '--adjustment']),
+  timeout: new Set(['-k', '-s', '--kill-after', '--signal']),
+  xargs: new Set(['-I', '-L', '-n', '-P', '-d', '-E', '-s', '-a']),
+  time: new Set(),
+  nohup: new Set(),
+  exec: new Set(),
+  command: new Set(),
+  builtin: new Set(),
+};
+
+function stripGroupingChars(tokens: readonly string[]): string[] {
+  const cleaned: string[] = [];
+  for (const raw of tokens) {
+    const stripped = raw.replace(/^[({]+/, '').replace(/[)}]+$/, '');
+    if (stripped.length > 0) {
+      cleaned.push(stripped);
+    }
+  }
+  return cleaned;
+}
+
+function extractCommandSubstitutions(commandLine: string): string[] {
+  const nested: string[] = [];
+  for (let i = 0; i < commandLine.length; i += 1) {
+    if (commandLine[i] === '$' && commandLine[i + 1] === '(') {
+      let depth = 1;
+      let j = i + 2;
+      while (j < commandLine.length && depth > 0) {
+        if (commandLine[j] === '(') {
+          depth += 1;
+        } else if (commandLine[j] === ')') {
+          depth -= 1;
+        }
+        j += 1;
+      }
+      if (depth === 0) {
+        nested.push(commandLine.slice(i + 2, j - 1));
+      }
+      i = j - 1;
+      continue;
+    }
+    if (commandLine[i] === '`') {
+      const endIdx = commandLine.indexOf('`', i + 1);
+      if (endIdx !== -1) {
+        nested.push(commandLine.slice(i + 1, endIdx));
+        i = endIdx;
+      }
+    }
+  }
+  return nested;
+}
+
+function skipWrapperArgs(wrapperName: string, tokens: readonly string[], startIdx: number): number {
+  const valueFlags = WRAPPER_VALUE_FLAGS[wrapperName] ?? new Set<string>();
+  let idx = startIdx;
   while (idx < tokens.length) {
     const token = tokens[idx] ?? '';
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token) || token === 'sudo' || token === 'command') {
+    if (token === '--') {
+      idx += 1;
+      break;
+    }
+    if (token.startsWith('-') && token.length > 1) {
+      idx += valueFlags.has(token) ? 2 : 1;
+      continue;
+    }
+    if (wrapperName === 'env' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
       idx += 1;
       continue;
     }
+    break;
+  }
+  if (wrapperName === 'timeout' && idx < tokens.length) {
+    idx += 1;
+  }
+  return idx;
+}
+
+function inspectTokensForDestructiveGit(
+  rawTokens: readonly string[],
+  depth: number,
+): string | null {
+  const tokens = stripGroupingChars(rawTokens);
+  let idx = 0;
+  while (idx < tokens.length) {
+    const token = tokens[idx] ?? '';
+    const lower = token.toLowerCase();
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token) || SHELL_CONTROL_KEYWORDS.has(lower)) {
+      idx += 1;
+      continue;
+    }
+
+    const base = path.posix.basename(token.replace(/\\/g, '/')).toLowerCase();
+    if (base in WRAPPER_VALUE_FLAGS) {
+      idx = skipWrapperArgs(base, tokens, idx + 1);
+      continue;
+    }
+
+    if (SHELL_INTERPRETERS.has(base)) {
+      let shIdx = idx + 1;
+      while (shIdx < tokens.length) {
+        const shTok = tokens[shIdx] ?? '';
+        if (shTok === '-c' || /^-[a-zA-Z]*c$/.test(shTok)) {
+          const script = tokens[shIdx + 1];
+          if (script) {
+            const nestedReason = isDestructiveShellCommandInternal(script, depth + 1);
+            if (nestedReason) {
+              return nestedReason;
+            }
+          }
+          break;
+        }
+        if (!shTok.startsWith('-')) {
+          break;
+        }
+        shIdx += 1;
+      }
+      return null;
+    }
+
     break;
   }
 
@@ -224,10 +357,35 @@ function extractGitSubcommand(
   while (idx < tokens.length) {
     const token = tokens[idx] ?? '';
     if (!token.startsWith('-') || token === '-') {
-      return {
-        subcommand: token.toLowerCase(),
-        args: tokens.slice(idx + 1),
-      };
+      const subcommand = token.toLowerCase();
+      const args = tokens.slice(idx + 1);
+
+      if (subcommand === 'push') {
+        const hasSafeLease = args.some(
+          (a) => a === '--force-with-lease' || a.startsWith('--force-with-lease='),
+        );
+        const hasForceFlag = args.some(
+          (a) =>
+            a === '--force' ||
+            a === '--force=true' ||
+            a === '-f' ||
+            /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a),
+        );
+        const posArgs = extractPushPositionalArgs(args);
+        const hasForceRefspec = posArgs.some((a) => a.startsWith('+'));
+        const targetsDefaultBranch =
+          posArgs.length < 2 ||
+          posArgs.some((a) => /(?:^|[:/])(?:main|master)$/.test(a.replace(/^\+/, '')));
+
+        if ((hasForceFlag || hasForceRefspec) && !hasSafeLease && targetsDefaultBranch) {
+          return 'VibeGuard: Force-pushing to the default branch can permanently overwrite commit history. Confirm if this is intentional.';
+        }
+      }
+
+      if (subcommand === 'reset' && args.includes('--hard')) {
+        return 'VibeGuard: `git reset --hard` discards all local uncommitted work. Consider creating a VibeGuard snapshot first.';
+      }
+      return null;
     }
     if (GIT_VALUE_GLOBAL_FLAGS.has(token)) {
       idx += 2;
@@ -264,13 +422,20 @@ function extractPushPositionalArgs(args: readonly string[]): string[] {
   return positional;
 }
 
-/**
- * Detects destructive Git/filesystem commands that should always require explicit confirmation.
- */
-export function isDestructiveShellCommand(commandLine: string): string | null {
+function isDestructiveShellCommandInternal(commandLine: string, depth: number): string | null {
+  if (depth > 4) {
+    return null;
+  }
   const cmd = commandLine.trim();
   if (cmd.length === 0) {
     return null;
+  }
+
+  for (const nestedCmd of extractCommandSubstitutions(cmd)) {
+    const nestedReason = isDestructiveShellCommandInternal(nestedCmd, depth + 1);
+    if (nestedReason) {
+      return nestedReason;
+    }
   }
 
   const segments = cmd.split(/&&|\|\||[;|]/);
@@ -280,36 +445,20 @@ export function isDestructiveShellCommand(commandLine: string): string | null {
     }
 
     const tokens = tokenizeShellSegment(segment);
-    const gitCmd = extractGitSubcommand(tokens);
-    if (!gitCmd) {
-      continue;
-    }
-
-    if (gitCmd.subcommand === 'push') {
-      const hasSafeLease = gitCmd.args.some(
-        (a) => a === '--force-with-lease' || a.startsWith('--force-with-lease='),
-      );
-      const hasForceFlag = gitCmd.args.some(
-        (a) =>
-          a === '--force' || a === '--force=true' || a === '-f' || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a),
-      );
-      const posArgs = extractPushPositionalArgs(gitCmd.args);
-      const hasForceRefspec = posArgs.some((a) => a.startsWith('+'));
-      const targetsDefaultBranch =
-        posArgs.length < 2 ||
-        posArgs.some((a) => /(?:^|[:/])(?:main|master)$/.test(a.replace(/^\+/, '')));
-
-      if ((hasForceFlag || hasForceRefspec) && !hasSafeLease && targetsDefaultBranch) {
-        return 'VibeGuard: Force-pushing to the default branch can permanently overwrite commit history. Confirm if this is intentional.';
-      }
-    }
-
-    if (gitCmd.subcommand === 'reset' && gitCmd.args.includes('--hard')) {
-      return 'VibeGuard: `git reset --hard` discards all local uncommitted work. Consider creating a VibeGuard snapshot first.';
+    const reason = inspectTokensForDestructiveGit(tokens, depth);
+    if (reason) {
+      return reason;
     }
   }
 
   return null;
+}
+
+/**
+ * Detects destructive Git/filesystem commands that should always require explicit confirmation.
+ */
+export function isDestructiveShellCommand(commandLine: string): string | null {
+  return isDestructiveShellCommandInternal(commandLine, 0);
 }
 
 /**
@@ -417,41 +566,85 @@ async function readCooldownState(stateFilePath: string): Promise<Record<string, 
   return {};
 }
 
+async function claimCooldownSlot(
+  stateFilePath: string,
+  workspaceRoot: string,
+  cooldownMs: number,
+  now: number,
+): Promise<{ claimed: boolean; previousTimestamp: number | null }> {
+  return withFileLock(stateFilePath, async () => {
+    const lastByRoot = await readCooldownState(stateFilePath);
+    const lastAt = typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : null;
+    if (lastAt !== null && now - lastAt < cooldownMs) {
+      return { claimed: false, previousTimestamp: lastAt };
+    }
+    lastByRoot[workspaceRoot] = now;
+    await atomicWriteFile(stateFilePath, JSON.stringify(lastByRoot));
+    return { claimed: true, previousTimestamp: lastAt };
+  });
+}
+
+async function releaseCooldownSlot(
+  stateFilePath: string,
+  workspaceRoot: string,
+  claimedAt: number,
+  previousTimestamp: number | null,
+): Promise<void> {
+  await withFileLock(stateFilePath, async () => {
+    const lastByRoot = await readCooldownState(stateFilePath);
+    if (lastByRoot[workspaceRoot] !== claimedAt) {
+      return;
+    }
+    if (previousTimestamp === null) {
+      delete lastByRoot[workspaceRoot];
+    } else {
+      lastByRoot[workspaceRoot] = previousTimestamp;
+    }
+    await atomicWriteFile(stateFilePath, JSON.stringify(lastByRoot));
+  });
+}
+
 async function tryAutoSnapshotWithCooldown(
   workspaceRoot: string,
   cooldownMs: number,
   stateFilePath: string,
   now: number,
 ): Promise<void> {
+  let claim: { claimed: boolean; previousTimestamp: number | null } = {
+    claimed: false,
+    previousTimestamp: null,
+  };
+  let createdSnapshot = false;
   try {
-    await withFileLock(stateFilePath, async () => {
-      const lastByRoot = await readCooldownState(stateFilePath);
-      const lastAt =
-        typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : null;
-      if (lastAt !== null && now - lastAt < cooldownMs) {
-        return;
-      }
+    claim = await claimCooldownSlot(stateFilePath, workspaceRoot, cooldownMs, now);
+    if (!claim.claimed) {
+      return;
+    }
 
-      const git = new GitClient(workspaceRoot);
-      if (!(await git.isRepository())) {
-        return;
-      }
-      const dirty = await git.getDirtyFiles();
-      if (dirty.length === 0) {
-        return;
-      }
+    const git = new GitClient(workspaceRoot);
+    if (!(await git.isRepository())) {
+      return;
+    }
+    const dirty = await git.getDirtyFiles();
+    if (dirty.length === 0) {
+      return;
+    }
 
-      const snapshots = new SnapshotManager(git);
-      const created = await snapshots.createSnapshot('auto');
-      if (created) {
-        await snapshots.pruneAutoSnapshots(20);
-        lastByRoot[workspaceRoot] = now;
-        await atomicWriteFile(stateFilePath, JSON.stringify(lastByRoot));
-      }
-    });
+    const snapshots = new SnapshotManager(git);
+    const created = await snapshots.createSnapshot('auto');
+    if (created) {
+      createdSnapshot = true;
+      await snapshots.pruneAutoSnapshots(20);
+    }
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     process.stderr.write(`[VibeGuard] Auto-snapshot skipped: ${msg}\n`);
+  } finally {
+    if (claim.claimed && !createdSnapshot) {
+      await releaseCooldownSlot(stateFilePath, workspaceRoot, now, claim.previousTimestamp).catch(
+        () => undefined,
+      );
+    }
   }
 }
 
@@ -461,32 +654,38 @@ async function checkDefaultBranchReminder(
   stateFilePath: string,
   now: number,
 ): Promise<string | null> {
+  let claim: { claimed: boolean; previousTimestamp: number | null } = {
+    claimed: false,
+    previousTimestamp: null,
+  };
+  let warned = false;
   try {
-    return await withFileLock(stateFilePath, async () => {
-      const lastByRoot = await readCooldownState(stateFilePath);
-      const lastAt =
-        typeof lastByRoot[workspaceRoot] === 'number' ? lastByRoot[workspaceRoot] : null;
-      if (lastAt !== null && now - lastAt < cooldownMs) {
-        return null;
-      }
+    claim = await claimCooldownSlot(stateFilePath, workspaceRoot, cooldownMs, now);
+    if (!claim.claimed) {
+      return null;
+    }
 
-      const git = new GitClient(workspaceRoot);
-      if (!(await git.isRepository()) || !(await git.hasRemoteOrigin())) {
-        return null;
-      }
-      const branch = await git.getCurrentBranch();
-      if (branch !== 'main' && branch !== 'master') {
-        return null;
-      }
+    const git = new GitClient(workspaceRoot);
+    if (!(await git.isRepository()) || !(await git.hasRemoteOrigin())) {
+      return null;
+    }
+    const branch = await git.getCurrentBranch();
+    if (branch !== 'main' && branch !== 'master') {
+      return null;
+    }
 
-      lastByRoot[workspaceRoot] = now;
-      await atomicWriteFile(stateFilePath, JSON.stringify(lastByRoot));
-      return `VibeGuard: You are editing application code directly on \`${branch}\` while remote \`origin\` is configured. Consider creating a feature branch (e.g. \`feat/...\` via the \`vibeguard-git-flow\` skill), or approve to continue on \`${branch}\`.`;
-    });
+    warned = true;
+    return `VibeGuard: You are editing application code directly on \`${branch}\` while remote \`origin\` is configured. Consider creating a feature branch (e.g. \`feat/...\` via the \`vibeguard-git-flow\` skill), or approve to continue on \`${branch}\`.`;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     process.stderr.write(`[VibeGuard] Branch check skipped: ${msg}\n`);
     return null;
+  } finally {
+    if (claim.claimed && !warned) {
+      await releaseCooldownSlot(stateFilePath, workspaceRoot, now, claim.previousTimestamp).catch(
+        () => undefined,
+      );
+    }
   }
 }
 

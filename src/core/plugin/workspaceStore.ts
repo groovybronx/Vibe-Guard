@@ -11,12 +11,14 @@ import {
 export interface WorkspaceRegistry {
   activeWorkspace?: string;
   recentWorkspaces: string[];
+  userSelectedWorkspaces: string[];
   updatedAt: number;
 }
 
 interface RawWorkspaceRegistry {
   activeWorkspace?: string | number | boolean | null;
   recentWorkspaces?: Array<string | number | boolean | null>;
+  userSelectedWorkspaces?: Array<string | number | boolean | null>;
   updatedAt?: number | string | boolean | null;
 }
 
@@ -133,11 +135,11 @@ export async function loadWorkspaceRegistry(dataDir: string): Promise<WorkspaceR
   try {
     const raw = await readFileIfExists(filePath);
     if (raw === null) {
-      return { recentWorkspaces: [], updatedAt: 0 };
+      return { recentWorkspaces: [], userSelectedWorkspaces: [], updatedAt: 0 };
     }
     const parsed = JSON.parse(raw) as RawWorkspaceRegistry | null;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { recentWorkspaces: [], updatedAt: 0 };
+      return { recentWorkspaces: [], userSelectedWorkspaces: [], updatedAt: 0 };
     }
 
     const rawRecent = Array.isArray(parsed.recentWorkspaces)
@@ -154,6 +156,20 @@ export async function loadWorkspaceRegistry(dataDir: string): Promise<WorkspaceR
       }
     }
 
+    const rawUserSelected = Array.isArray(parsed.userSelectedWorkspaces)
+      ? parsed.userSelectedWorkspaces.filter(
+          (v): v is string => typeof v === 'string' && v.trim().length > 0,
+        )
+      : [];
+
+    const existingUserSelected: string[] = [];
+    for (const candidate of rawUserSelected) {
+      const resolved = path.resolve(candidate);
+      if (!existingUserSelected.includes(resolved) && (await isExistingDirectory(resolved))) {
+        existingUserSelected.push(resolved);
+      }
+    }
+
     let activeWorkspace: string | undefined;
     if (typeof parsed.activeWorkspace === 'string' && parsed.activeWorkspace.trim().length > 0) {
       const resolvedActive = path.resolve(parsed.activeWorkspace);
@@ -166,9 +182,14 @@ export async function loadWorkspaceRegistry(dataDir: string): Promise<WorkspaceR
     }
 
     const updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0;
-    return { activeWorkspace, recentWorkspaces: existingRecent, updatedAt };
+    return {
+      activeWorkspace,
+      recentWorkspaces: existingRecent,
+      userSelectedWorkspaces: existingUserSelected,
+      updatedAt,
+    };
   } catch {
-    return { recentWorkspaces: [], updatedAt: 0 };
+    return { recentWorkspaces: [], userSelectedWorkspaces: [], updatedAt: 0 };
   }
 }
 
@@ -204,6 +225,48 @@ export async function recordActiveWorkspace(
     const next: WorkspaceRegistry = {
       activeWorkspace: resolved,
       recentWorkspaces,
+      userSelectedWorkspaces: current.userSelectedWorkspaces,
+      updatedAt: Date.now(),
+    };
+
+    await atomicWriteFile(filePath, JSON.stringify(next, null, 2));
+    return next;
+  });
+}
+
+/**
+ * Persists a human-selected cold-start workspace in `userSelectedWorkspaces`
+ * without promoting it into `activeWorkspace` or `recentWorkspaces` (trusted roots).
+ */
+export async function recordUserSelectedWorkspace(
+  dataDir: string,
+  workspacePath: string,
+  options?: { pluginRoot?: string },
+): Promise<WorkspaceRegistry> {
+  if (!workspacePath.trim()) {
+    return loadWorkspaceRegistry(dataDir);
+  }
+
+  const resolved = path.resolve(workspacePath);
+  if (!(await isExistingDirectory(resolved))) {
+    return loadWorkspaceRegistry(dataDir);
+  }
+  if (await isPluginDirectory(resolved, options?.pluginRoot)) {
+    return loadWorkspaceRegistry(dataDir);
+  }
+
+  const filePath = path.join(dataDir, REGISTRY_FILE_NAME);
+  return withFileLock(filePath, async () => {
+    const current = await loadWorkspaceRegistry(dataDir);
+    const userSelectedWorkspaces = [
+      resolved,
+      ...current.userSelectedWorkspaces.filter((item) => item !== resolved),
+    ].slice(0, MAX_RECENT_WORKSPACES);
+
+    const next: WorkspaceRegistry = {
+      activeWorkspace: current.activeWorkspace,
+      recentWorkspaces: current.recentWorkspaces,
+      userSelectedWorkspaces,
       updatedAt: Date.now(),
     };
 
