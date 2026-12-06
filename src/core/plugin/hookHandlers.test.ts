@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -486,6 +486,50 @@ describe('hookHandlers', () => {
     } finally {
       rmSync(wsA, { recursive: true, force: true });
       rmSync(wsB, { recursive: true, force: true });
+    }
+  });
+
+  it('surfaces Code hygiene warning on SessionStart and Hygiene Stop Check on oversized dirty source files', async () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), 'vg-hygiene-hooks-'));
+    try {
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tempDir });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tempDir });
+      writeFileSync(path.join(tempDir, 'README.md'), '# Hygiene Test\n', 'utf8');
+      execFileSync('git', ['add', '-A'], { cwd: tempDir });
+      execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: init'], { cwd: tempDir });
+
+      mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+      const bigBody = Array.from({ length: 520 }, (_, i) => `export const x${i} = ${i};`).join(
+        '\n',
+      );
+      writeFileSync(path.join(tempDir, 'src', 'big.ts'), `${bigBody}\n`, 'utf8');
+
+      const sessionOut = await handleSessionStart(
+        { cwd: tempDir },
+        { dataDir: path.join(tempDir, '.vg-data') },
+      );
+      const sessionMsg = sessionOut.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
+      expect(sessionMsg).toContain(
+        'Code hygiene: 1 oversized source file(s) (>500 LOC): src/big.ts (520 LOC)',
+      );
+
+      const { handleStop } = await import('./hookHandlers');
+      const stopOut = await handleStop(
+        { cwd: tempDir, continuationActive: false },
+        { dataDir: path.join(tempDir, '.vg-data') },
+      );
+      expect(stopOut.decision).toBe('continue');
+      expect(stopOut.reason).toContain('VibeGuard Hygiene Stop Check');
+      expect(stopOut.reason).toContain('src/big.ts (520 LOC)');
+
+      const stopRepeat = await handleStop(
+        { cwd: tempDir, continuationActive: true },
+        { dataDir: path.join(tempDir, '.vg-data') },
+      );
+      expect(stopRepeat.decision).toBe('allow');
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
     }
   });
 });

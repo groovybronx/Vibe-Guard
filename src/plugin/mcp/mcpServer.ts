@@ -14,6 +14,7 @@ import {
   runCockpitAction,
 } from '../../core/cockpit/cockpitService';
 import { isPathWithinDirectory, resolveCanonicalPath } from '../../core/fs/fsHelpers';
+import { DEFAULT_OVERSIZED_FILE_LINES } from '../../core/hygiene/codeHygiene';
 import {
   isExistingDirectory,
   isPluginDirectory,
@@ -170,6 +171,12 @@ function buildUnresolvedSnapshot(
       activePlanPath: null,
       activePlanWarnings: [],
       structureWarningsCount: 0,
+      codeHygiene: {
+        oversizedFiles: [],
+        scannedFiles: 0,
+        truncated: false,
+        thresholdLines: DEFAULT_OVERSIZED_FILE_LINES,
+      },
     },
     isGitRepo: false,
     hasRemoteOrigin: false,
@@ -210,6 +217,11 @@ function formatSnapshotSummary(snap: CockpitToolPayload): string {
   ];
   if ((snap.docHealth.structureWarningsCount ?? 0) > 0) {
     summaryLines.push(`Doc warnings: ${snap.docHealth.structureWarningsCount}`);
+  }
+  const oversizedCount = snap.docHealth.codeHygiene?.oversizedFiles.length ?? 0;
+  if (oversizedCount > 0) {
+    const threshold = snap.docHealth.codeHygiene?.thresholdLines ?? DEFAULT_OVERSIZED_FILE_LINES;
+    summaryLines.push(`Code hygiene: ${oversizedCount} oversized file(s) (>${threshold} LOC)`);
   }
   return summaryLines.join('\n');
 }
