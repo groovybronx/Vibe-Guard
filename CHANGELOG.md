@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.15.0...vibeguard-antigravity-v0.16.0) (2026-12-06)
+
+
+### Features
+
+* add anti-bloat and code hygiene guardrails (F02) ([#31](https://github.com/groovybronx/Vibe-Guard/issues/31)) ([d8951cd](https://github.com/groovybronx/Vibe-Guard/commit/d8951cdabcf3b0c79de0beb81608fa46d1ee66fd))
+
 ## [0.15.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.14.1...vibeguard-antigravity-v0.15.0) (2026-12-06)
 
 
