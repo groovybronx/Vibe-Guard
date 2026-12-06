@@ -30,6 +30,18 @@ Never jump straight into generating application code from a vague prompt. Establ
 
 ---
 
+## Canonical File Roles
+
+| File                                  | Allowed Role                                                                                                                   | Never Put Here                                                                              |
+| :------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
+| `PRD.md`                              | Product problem, value proposition, guiding principles, user journey, scope, `REQ-*` requirements, high-level architecture     | Bugfix/audit/PR-review backlogs, post-kickoff execution checklists when `docs/plan/` exists |
+| `docs/plan/<YYYYMMDD>-<slug>/plan.md` | Scoped milestone goal, design decisions, `[NEW]`/`[MODIFY]`/`[DELETE]` changes, `- [ ]` execution checklist, verification plan | Product-wide vision statements or unrelated historical changelogs                           |
+| `ARCHITECTURE.md`                     | Guiding principles, tech stack, module layout, key data flows, testing strategy                                                | Unverified or broken file/directory paths                                                   |
+| `README.md`                           | Positioning, Why/How overview, architecture summary, features, installation, configuration, verification commands              | Internal agent prompts, broken local links                                                  |
+| `AGENTS.md`                           | Agent collaboration rules, module boundaries, strict typing & error handling, `<!-- VIBEGUARD:START -->` managed block         | Product roadmap checklists, broken file references                                          |
+
+---
+
 ## Canonical Templates
 
 ### 1. `PRD.md`
@@ -37,52 +49,52 @@ Never jump straight into generating application code from a vague prompt. Establ
 ````markdown
 # PRD — <Project Name>
 
-**Type :** <Product type & surfaces (e.g. web app, API, CLI, IDE extension...)>
-**Version :** 1.0
-**Cible :** <Target audience & user profiles>
+**Type:** <Product type & surfaces (e.g. web app, API, CLI, IDE extension...)>
+**Version:** 1.0
+**Target:** <Target audience & user profiles>
 
 ---
 
-## 1. Problème et proposition de valeur
+## 1. Problem & Value Proposition
 
 <Concrete user context and pain points (1, 2, 3...) motivating the project.>
 
-**Proposition de valeur :**
+**Value Proposition:**
 <Concise summary of what the product delivers and why it is different.>
 
 ---
 
-## 2. Principes directeurs
+## 2. Guiding Principles
 
-1. **<Principle 1> :** <Product or technical guiding rule.>
-2. **<Principle 2> :** <Product or technical guiding rule.>
-
----
-
-## 3. Parcours utilisateur & Périmètre
-
-### Parcours cible
-
-- **Étape 1 — ... :** <Expected behavior>
-- **Étape 2 — ... :** <Expected behavior>
-
-### Périmètre
-
-- **Inclus (In Scope) :** <Core MVP capabilities>
-- **Exclus (Out of Scope) :** <Explicitly deferred capabilities>
+1. **<Principle 1>:** <Product or technical guiding rule.>
+2. **<Principle 2>:** <Product or technical guiding rule.>
 
 ---
 
-## 4. Exigences & Critères d'acceptation
+## 3. User Journey & Scope
 
-- **`REQ-01` (<Title>) :** <Functional or non-functional requirement.>
-  _Critère d'acceptation :_ <Observable, verifiable condition.>
-- **`REQ-02` (<Title>) :** <Functional or non-functional requirement.>
-  _Critère d'acceptation :_ <Observable, verifiable condition.>
+### Target Journey
+
+- **Step 1 — ...:** <Expected behavior>
+- **Step 2 — ...:** <Expected behavior>
+
+### Scope
+
+- **In Scope:** <Core MVP capabilities>
+- **Out of Scope:** <Explicitly deferred capabilities>
 
 ---
 
-## 5. Architecture cible (haut niveau)
+## 4. Requirements & Acceptance Criteria
+
+- **`REQ-01` (<Title>):** <Functional or non-functional requirement.>
+  _Acceptance Criteria:_ <Observable, verifiable condition.>
+- **`REQ-02` (<Title>):** <Functional or non-functional requirement.>
+  _Acceptance Criteria:_ <Observable, verifiable condition.>
+
+---
+
+## 5. High-Level Architecture
 
 ```text
 src/
@@ -90,15 +102,13 @@ src/
 ```
 ````
 
-````
-
 ### 2. `docs/plan/<YYYYMMDD>-mvp/plan.md`
 
 ```markdown
 # Plan — <Title> (`YYYY-MM-DD`)
 
-**Type :** `feat` | `fix` | `refactor` | `chore`
-**Références :** <`REQ-01` or issue/context if applicable>
+**Type:** `feat` | `fix` | `refactor` | `chore`
+**References:** <`REQ-01` or issue/context if applicable>
 
 ---
 
@@ -108,8 +118,8 @@ src/
 
 ## Design Decisions & Guardrails
 
-- **<Decision / Risk 1> :** <Chosen approach and rationale.>
-- **<Side Effect / Constraint> :** <Safeguard applied.>
+- **<Decision / Risk 1>:** <Chosen approach and rationale.>
+- **<Side Effect / Constraint>:** <Safeguard applied.>
 
 ---
 
@@ -120,7 +130,7 @@ src/
 - **[NEW]** `<path/to/new-file>` — <File role>
 - **[MODIFY]** `<path/to/existing-file>` — <Specific change>
 
-#### Checklist d'exécution
+#### Execution Checklist
 
 - [ ] <Concrete verifiable step 1>
 - [ ] <Concrete verifiable step 2>
@@ -138,7 +148,7 @@ src/
 
 - [ ] <Manual verification scenario>
 - [ ] Sync `ARCHITECTURE.md`, `README.md`, and `AGENTS.md` if impacted
-````
+```
 
 ### 3. `ARCHITECTURE.md`
 
@@ -168,7 +178,6 @@ src/
 ├── <ui-or-entrypoints>/   # UI components, CLI, or server entrypoints
 └── <tests>/               # Unit, integration, and E2E test suites
 ```
-````
 
 ## 4. Key Data Flows
 
@@ -182,12 +191,11 @@ src/
 
 - **Unit & Domain Tests:** <Location, runner, coverage expectations>
 - **Integration / E2E / Fixtures:** <Positive & negative test cases, mock boundaries>
-
 ````
 
 ### 4. `README.md`
 
-```markdown
+````markdown
 <div align="center">
 
 # <Project Name>
@@ -238,7 +246,7 @@ src/
 ```bash
 <install dependencies>
 <run dev / build command>
-````
+```
 
 ---
 
@@ -258,33 +266,32 @@ src/
 <test command>
 <build command>
 ```
-
 ````
 
 ### 5. `AGENTS.md`
 
 ```markdown
-# AGENTS.md — Règles projet (<Project Name>)
+# AGENTS.md — Project Rules (<Project Name>)
 
-## 1. Mission et posture
+## 1. Mission & Posture
 
-Tu collabores au développement de **<Project Name>** (<short project description>).
+You are collaborating on **<Project Name>** (<short project description>).
 
-- Agis en ingénieur pragmatique : challenge les choix bancals, signale les effets de bord et propose l'option la plus adaptée et robuste.
-- Privilégie la fiabilité, la lisibilité et la réutilisation d'outils standards plutôt que la sur-ingénierie.
+- Act as a pragmatic engineer: challenge shaky decisions, highlight side effects, and propose the cleanest robust option.
+- Prefer reliability, readability, and standard tooling over over-engineering.
 
-## 2. Principes d'architecture et frontières
+## 2. Architecture & Boundaries
 
 - **<Pure domain layer>:** <Where business logic lives and what it must never import.>
 - **<I/O / UI / API layer>:** <Thin adapter layer and boundary validation rules.>
 
-## 3. Contraintes techniques et qualité
+## 3. Technical Constraints & Quality
 
-- **Typage strict :** <Zero `any` / explicit typing at boundaries and function returns.>
-- **Gestion d'erreurs explicite :** Zéro fallback silencieux (`catch {}` vide ou valeur fictive masquant une panne).
-- **Vérification avant livraison :** Toujours exécuter les vérifications du projet (`typecheck`, `lint`, `test`, `build`) après modification.
+- **Strict Typing:** <Zero `any` / explicit typing at boundaries and function returns.>
+- **Explicit Error Handling:** Zero silent fallbacks (never swallow errors in empty `catch {}` blocks or return fake values).
+- **Mandatory Verification:** Always run project checks (`typecheck`, `lint`, `test`, `build`) after changes.
 
 <!-- VIBEGUARD:START -->
 <!-- Managed automatically by VibeGuard (stack & validation commands) -->
 <!-- VIBEGUARD:END -->
-````
+```

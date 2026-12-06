@@ -167,6 +167,9 @@ function buildUnresolvedSnapshot(
         milestones: [],
         nextTask: null,
       },
+      activePlanPath: null,
+      activePlanWarnings: [],
+      structureWarningsCount: 0,
     },
     isGitRepo: false,
     hasRemoteOrigin: false,
@@ -198,13 +201,17 @@ function formatSnapshotSummary(snap: CockpitToolPayload): string {
     : 'Git inactive';
   const prd = snap.docHealth.prdProgress;
   const prdText = prd.total > 0 ? `${prd.done}/${prd.total} (${prd.percent}%)` : 'No PRD.md';
-  return [
+  const summaryLines = [
     `VibeGuard Cockpit — ${snap.projectName} (${snap.workspaceRoot})`,
     `Phase: ${snap.phase} | Stacks: ${snap.stacks.join(', ')}`,
     `PRD: ${prdText}${prd.nextTask ? ` | Next: ${prd.nextTask}` : ''}`,
     `Blast Radius: ${blast} | Snapshots: ${snap.snapshots.length}`,
     `Pending Setup Actions: ${snap.setupActions.length}`,
-  ].join('\n');
+  ];
+  if ((snap.docHealth.structureWarningsCount ?? 0) > 0) {
+    summaryLines.push(`Doc warnings: ${snap.docHealth.structureWarningsCount}`);
+  }
+  return summaryLines.join('\n');
 }
 
 function parseRootUriToPath(uri: string): string | null {

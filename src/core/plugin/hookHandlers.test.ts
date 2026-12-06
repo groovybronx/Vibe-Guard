@@ -56,6 +56,33 @@ describe('hookHandlers', () => {
     expect(msg).toContain('maintenance mode');
   });
 
+  it('surfaces Doc structure warnings on SessionStart only when structural issues exist', async () => {
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## 1. Problem\nCore problem.\n\n## 2. Scope\n- REQ-01\n',
+      'utf8',
+    );
+    const cleanOut = await handleSessionStart({ cwd: tempDir });
+    const cleanMsg = cleanOut.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(cleanMsg).not.toContain('Doc structure warnings');
+
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      '# App PRD\n\n## 1. Problem\nCore problem.\n\n## 2. Scope\n- REQ-01\n\n## 3. Bugfixes\n- [ ] Fix crash\n',
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'ARCHITECTURE.md'),
+      '# Architecture\n\n## 1. Stack\nTS\n\n## 2. Modules\nSee `src/legacy/removed.ts`.\n\n## 3. Testing\nVitest\n',
+      'utf8',
+    );
+    const driftOut = await handleSessionStart({ cwd: tempDir });
+    const driftMsg = driftOut.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(driftMsg).toContain('Doc structure warnings (2):');
+    expect(driftMsg).toContain('prd-backlog-pollution');
+    expect(driftMsg).toContain('broken-path-ref:src/legacy/removed.ts');
+  });
+
   it('flags destructive shell commands with force_ask and allows safe commands', async () => {
     expect(isDestructiveShellCommand('git push --force origin main')).not.toBeNull();
     expect(isDestructiveShellCommand('git -C /repo push --force origin main')).not.toBeNull();

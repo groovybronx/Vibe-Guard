@@ -5,6 +5,15 @@ import { GitClient } from '../git/gitClient';
 import { hasLefthookConfig } from '../setup/hooksGuard';
 import { hasWorkspaceQualityBaseline } from '../setup/workspaceQuality';
 import { type DetectedWorkspaceStacks, detectWorkspaceStacks } from '../stacks/stackRegistry';
+import { findBrokenDocPathRefs } from './docPathRefs';
+import {
+  type DocContentStatus,
+  evaluateDocContentStatus,
+  stripFencedCodeBlocks,
+  validateDocStructure,
+} from './docSchemas';
+
+export { evaluateDocContentStatus, validateDocStructure };
 
 export interface PrdMilestone {
   title: string;
@@ -21,7 +30,7 @@ export interface PrdProgress {
   nextTask: string | null;
 }
 
-export type DocStatus = 'missing' | 'skeleton' | 'ready';
+export type DocStatus = DocContentStatus;
 
 export type TrackedDocFileName =
   'PRD.md' | 'ARCHITECTURE.md' | 'README.md' | 'AGENTS.md' | 'CHANGELOG.md';
@@ -45,43 +54,13 @@ export interface WorkspaceDocHealth {
   docs: Record<TrackedDocFileName, DocFileHealth>;
   prdProgress: PrdProgress;
   activePlanPath?: string | null;
+  activePlanWarnings?: string[];
   structureWarningsCount?: number;
 }
 
 const HEADING_REGEX = /^#{2,3}\s+(.+)$/;
 const CHECKBOX_REGEX = /^\s*[-*]\s+\[([ xX])\]\s+(.+)$/;
-const FENCE_OPEN_REGEX = /^\s*(`{3,}|~{3,})/;
 const DATED_PLAN_DIR_REGEX = /^(\d{8})(?:-|$)/;
-
-function stripFencedCodeBlocks(markdown: string): string[] {
-  const result: string[] = [];
-  let activeFenceChar: '`' | '~' | null = null;
-  let activeFenceLength = 0;
-
-  for (const rawLine of markdown.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    if (activeFenceChar !== null) {
-      const closingRegex = new RegExp(`^${activeFenceChar}{${activeFenceLength},}\\s*$`);
-      if (closingRegex.test(trimmed)) {
-        activeFenceChar = null;
-        activeFenceLength = 0;
-      }
-      continue;
-    }
-
-    const fenceMatch = FENCE_OPEN_REGEX.exec(rawLine);
-    if (fenceMatch?.[1]) {
-      const marker = fenceMatch[1];
-      activeFenceChar = marker[0] === '~' ? '~' : '`';
-      activeFenceLength = marker.length;
-      continue;
-    }
-
-    result.push(rawLine);
-  }
-
-  return result;
-}
 
 /**
  * Parses `PRD.md` headings and Markdown checkboxes (`- [ ]` / `- [x]`)
@@ -151,58 +130,6 @@ export function parsePrdProgress(markdown: string): PrdProgress {
   };
 }
 
-/**
- * Evaluates whether a documentation file is missing, a bare skeleton, or meaningfully populated.
- */
-export function evaluateDocContentStatus(content: string | null): DocStatus {
-  if (content === null) {
-    return 'missing';
-  }
-
-  const meaningfulLines = content
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(
-      (line) => line.length > 0 && !/^(?:#+\s*)?(?:TODO|TBD|WIP|\.\.\.|<!--.*-->)$/i.test(line),
-    );
-
-  const totalChars = meaningfulLines.join('').replace(/\s+/g, '').length;
-  if (meaningfulLines.length < 3 || totalChars < 40) {
-    return 'skeleton';
-  }
-  return 'ready';
-}
-
-const SECTION_HEADING_REGEX = /^##\s+\S/;
-const STRUCTURED_DOC_FILES = new Set<TrackedDocFileName>([
-  'PRD.md',
-  'ARCHITECTURE.md',
-  'README.md',
-  'AGENTS.md',
-]);
-
-/**
- * Validates the structural completeness of a tracked documentation file when its status is `ready`.
- */
-export function validateDocStructure(
-  fileName: TrackedDocFileName,
-  content: string | null,
-): string[] {
-  if (content === null || evaluateDocContentStatus(content) !== 'ready') {
-    return [];
-  }
-  const warnings: string[] = [];
-  if (STRUCTURED_DOC_FILES.has(fileName)) {
-    const hasSectionHeading = stripFencedCodeBlocks(content).some((line) =>
-      SECTION_HEADING_REGEX.test(line),
-    );
-    if (!hasSectionHeading) {
-      warnings.push('missing-section-headings');
-    }
-  }
-  return warnings;
-}
-
 function comparePlanDirNames(a: string, b: string): number {
   const dateA = DATED_PLAN_DIR_REGEX.exec(a)?.[1] ?? null;
   const dateB = DATED_PLAN_DIR_REGEX.exec(b)?.[1] ?? null;
@@ -224,7 +151,7 @@ function comparePlanDirNames(a: string, b: string): number {
 
 async function findActivePlan(
   workspaceRoot: string,
-): Promise<{ relativePath: string; progress: PrdProgress } | null> {
+): Promise<{ relativePath: string; progress: PrdProgress; content: string } | null> {
   const planRoot = path.join(workspaceRoot, 'docs', 'plan');
   let entries;
   try {
@@ -241,7 +168,7 @@ async function findActivePlan(
     .map((entry) => entry.name)
     .sort(comparePlanDirNames);
 
-  let latestPlan: { relativePath: string; progress: PrdProgress } | null = null;
+  let latestPlan: { relativePath: string; progress: PrdProgress; content: string } | null = null;
 
   for (const dirName of dirs) {
     const planFilePath = path.join(planRoot, dirName, 'plan.md');
@@ -252,10 +179,10 @@ async function findActivePlan(
     const relativePath = `docs/plan/${dirName}/plan.md`;
     const progress = parsePrdProgress(content);
     if (latestPlan === null) {
-      latestPlan = { relativePath, progress };
+      latestPlan = { relativePath, progress, content };
     }
     if (progress.total > 0 && progress.done < progress.total) {
-      return { relativePath, progress };
+      return { relativePath, progress, content };
     }
   }
 
@@ -268,6 +195,7 @@ async function findActivePlan(
  */
 export async function inspectWorkspaceDocHealth(
   workspaceRoot: string,
+  options?: { checkBrokenPaths?: boolean },
 ): Promise<WorkspaceDocHealth> {
   const docNames: readonly TrackedDocFileName[] = [
     'PRD.md',
@@ -287,12 +215,34 @@ export async function inspectWorkspaceDocHealth(
       findActivePlan(workspaceRoot),
     ]);
 
+  const checkBrokenPaths = options?.checkBrokenPaths !== false;
+  const brokenPathLists = checkBrokenPaths
+    ? await Promise.all(
+        docNames.map(async (fileName, index): Promise<string[]> => {
+          const content = docContents[index] ?? null;
+          if (
+            content === null ||
+            fileName === 'CHANGELOG.md' ||
+            evaluateDocContentStatus(content) !== 'ready'
+          ) {
+            return [];
+          }
+          return findBrokenDocPathRefs(workspaceRoot, fileName, content);
+        }),
+      )
+    : docNames.map(() => [] as string[]);
+
   const docs = {} as Record<TrackedDocFileName, DocFileHealth>;
   let structureWarningsCount = 0;
   for (let i = 0; i < docNames.length; i += 1) {
     const fileName = docNames[i]!;
     const content = docContents[i] ?? null;
-    const structureWarnings = validateDocStructure(fileName, content);
+    const structuralWarnings = validateDocStructure(
+      fileName,
+      content,
+      fileName === 'PRD.md' ? { hasActivePlan: activePlan !== null } : undefined,
+    );
+    const structureWarnings = [...structuralWarnings, ...(brokenPathLists[i] ?? [])];
     structureWarningsCount += structureWarnings.length;
     docs[fileName] = {
       fileName,
@@ -301,6 +251,9 @@ export async function inspectWorkspaceDocHealth(
       structureWarnings,
     };
   }
+
+  const activePlanWarnings = activePlan ? validateDocStructure('plan.md', activePlan.content) : [];
+  structureWarningsCount += activePlanWarnings.length;
 
   const prdContent = docContents[0] ?? '';
   const prdProgress = activePlan ? activePlan.progress : parsePrdProgress(prdContent);
@@ -328,6 +281,7 @@ export async function inspectWorkspaceDocHealth(
     docs,
     prdProgress,
     activePlanPath,
+    activePlanWarnings,
     structureWarningsCount,
   };
 }

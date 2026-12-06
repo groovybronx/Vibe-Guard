@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import {
   parsePrdProgress,
   validateDocStructure,
 } from './docHealth';
+import { extractWorkspacePathCandidates, findBrokenDocPathRefs } from './docPathRefs';
 
 describe('docHealth', () => {
   it('parses PRD.md milestones, completion percentage, and next pending task', () => {
@@ -50,6 +51,11 @@ describe('docHealth', () => {
   it('evaluates doc content status as missing, skeleton, or ready', () => {
     expect(evaluateDocContentStatus(null)).toBe('missing');
     expect(evaluateDocContentStatus('# Title\nTODO\n')).toBe('skeleton');
+    expect(
+      evaluateDocContentStatus(
+        '# Title\n<!--\nMulti-line comment with plenty of text that must not count as prose\n-->\nWIP\n',
+      ),
+    ).toBe('skeleton');
     expect(
       evaluateDocContentStatus(
         '# Architecture\n\nThis service uses Node.js and PostgreSQL.\n\n## Modules\n- API layer\n- Core domain\n',
@@ -180,7 +186,15 @@ describe('docHealth', () => {
       await writeFile(path.join(tmpDir, 'lefthook.yml'), 'pre-commit:\n', 'utf8');
       await writeFile(
         path.join(tmpDir, 'PRD.md'),
-        '# Demo PRD\n\n## Vision\nDetailed product framing text here.\n',
+        [
+          '# Demo PRD',
+          '',
+          '## 1. Vision & Problem',
+          'Detailed product framing text here.',
+          '',
+          '## 2. Scope & Requirements',
+          '- REQ-01: Core capability.',
+        ].join('\n'),
         'utf8',
       );
 
@@ -194,13 +208,25 @@ describe('docHealth', () => {
       await mkdir(path.join(tmpDir, 'docs', 'plan', '20261204-real-plan'), { recursive: true });
       await writeFile(
         path.join(tmpDir, 'docs', 'plan', '20261204-real-plan', 'plan.md'),
-        '# Real Plan\n\n## Lot 1\n- [ ] Real task\n',
+        [
+          '# Real Plan',
+          '',
+          '## Goal',
+          'Deliver real task cleanly.',
+          '',
+          '## Proposed Changes',
+          '- [ ] Real task',
+          '',
+          '## Verification',
+          '- `npm test`',
+        ].join('\n'),
         'utf8',
       );
 
       const health = await inspectWorkspaceDocHealth(tmpDir);
       expect(health.activePlanPath).toBe('docs/plan/20261204-real-plan/plan.md');
       expect(health.prdProgress.nextTask).toBe('Real task');
+      expect(health.activePlanWarnings).toEqual([]);
       expect(health.structureWarningsCount).toBe(0);
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
@@ -225,9 +251,234 @@ describe('docHealth', () => {
     expect(
       validateDocStructure(
         'AGENTS.md',
-        '# AGENTS.md\n\n## 1. Mission\nCollaborate pragmatically on this project.\n',
+        [
+          '# AGENTS.md',
+          '',
+          '## 1. Mission',
+          'Collaborate pragmatically on this project.',
+          '<!-- VIBEGUARD:START -->',
+          '<!-- VIBEGUARD:END -->',
+        ].join('\n'),
       ),
     ).toEqual([]);
+  });
+
+  it('validates canonical schemas (EN & FR) and flags missing sections or blocks', () => {
+    expect(
+      validateDocStructure(
+        'PRD.md',
+        '# PRD\n\n## 1. Problème et vision\nContexte utilisateur.\n\n## 2. Exigences\n- REQ-01\n',
+      ),
+    ).toEqual([]);
+    expect(
+      validateDocStructure(
+        'PRD.md',
+        '# PRD\n\n## 1. Problem\nOnly problem section without requirements or scope.\n',
+      ),
+    ).toEqual(['missing-section:requirements-or-scope']);
+
+    expect(
+      validateDocStructure(
+        'plan.md',
+        '# Plan\n\n## Goal\nShip auth.\n\n## Changes\n- [ ] Add route\n\n## Verification\n- npm test\n',
+      ),
+    ).toEqual([]);
+    expect(
+      validateDocStructure(
+        'plan.md',
+        '# Plan\n\n## Objectif\nAjouter la route.\n\n## Modifications\nAjouter un fichier sans case.\n',
+      ),
+    ).toEqual(['missing-section:verification', 'plan-missing-checkboxes']);
+
+    expect(
+      validateDocStructure(
+        'ARCHITECTURE.md',
+        '# ARCH\n\n## 1. Tech Stack\nNode.js\n\n## 2. Module Layout\nsrc/\n\n## 3. Testing Strategy\nVitest\n',
+      ),
+    ).toEqual([]);
+    expect(
+      validateDocStructure(
+        'ARCHITECTURE.md',
+        '# ARCH\n\n## 1. Stack\nNode.js and strict TypeScript.\n\n## 2. Modules\nSource files under src/core/.\n',
+      ),
+    ).toEqual(['missing-section:flows-or-testing']);
+
+    expect(
+      validateDocStructure(
+        'README.md',
+        '# Demo\n\n## Features\nFast CLI.\n\n## Installation\nRun npm install.\n',
+      ),
+    ).toEqual([]);
+    expect(
+      validateDocStructure(
+        'README.md',
+        '# Demo\n\n## Why\nSimple tool that solves real problems cleanly for developers.\n',
+      ),
+    ).toEqual(['missing-section:install-or-usage']);
+
+    expect(
+      validateDocStructure(
+        'AGENTS.md',
+        '# AGENTS\n\n## 1. Rules\nAlways run tests before shipping.\n```md\n<!-- VIBEGUARD:START -->\n<!-- VIBEGUARD:END -->\n```\n',
+      ),
+    ).toEqual(['missing-vibeguard-block']);
+    expect(
+      validateDocStructure(
+        'AGENTS.md',
+        '# AGENTS\n\nAlways run tests and strict type checks before shipping code.\nLine three.\n',
+      ),
+    ).toEqual(['missing-section-headings', 'missing-vibeguard-block']);
+  });
+
+  it('detects PRD.md backlog pollution without penalizing legacy MVP PRDs', () => {
+    const legacyMvpPrd = [
+      '# PRD',
+      '',
+      '## 1. Problem & Vision',
+      'Build a clean CLI.',
+      '',
+      '## 2. MVP Milestones',
+      '- [ ] Implement init command',
+    ].join('\n');
+
+    expect(validateDocStructure('PRD.md', legacyMvpPrd, { hasActivePlan: false })).toEqual([]);
+    expect(validateDocStructure('PRD.md', legacyMvpPrd, { hasActivePlan: true })).toEqual([
+      'prd-backlog-pollution',
+    ]);
+
+    const pollutedPrd = [
+      '# PRD',
+      '',
+      '## 1. Problem',
+      'Core product framing.',
+      '',
+      '## 2. Scope',
+      '- REQ-01',
+      '',
+      '## 3. Audit Remediation & Bugfixes',
+      '- [x] Fix crash on empty input',
+    ].join('\n');
+
+    const saasAuditLogPrd = [
+      '# PRD',
+      '',
+      '## 1. Problem',
+      'Enterprise compliance visibility.',
+      '',
+      '## 2. Audit Log Feature',
+      '- [ ] Record admin sign-in events',
+    ].join('\n');
+    expect(validateDocStructure('PRD.md', saasAuditLogPrd, { hasActivePlan: false })).toEqual([]);
+
+    expect(validateDocStructure('PRD.md', pollutedPrd, { hasActivePlan: false })).toEqual([
+      'prd-backlog-pollution',
+    ]);
+  });
+
+  it('extracts workspace path candidates and detects broken path references safely', async () => {
+    const overlongRef = `src/${'a'.repeat(320)}.ts`;
+    const sample = [
+      '# Architecture',
+      '',
+      'See [Core Docs](./src/core/docs/docHealth.ts#L10), [Guide](./docs/guide(v2).md),',
+      '[Spec](./docs/My%20Spec.md), [Setup](/docs/setup.md), and `src/core/fs/fsHelpers.ts`.',
+      `Broken: [Missing](./docs/missing.md), \`src/ide/\`, \`docs/plan/20261206-gone/plan.md\`, \`../../etc/passwd\`, \`${overlongRef}\`.`,
+      'Ignored: `https://example.com/a/b`, [Call](tel:+3312345), [Git](ssh://git@example.com/r), [Proto](//cdn.example.com/x.js),',
+      '`@modelcontextprotocol/sdk`, `refs/vibeguard/snapshots/*`, `feat/demo`, `docs/plan/<YYYYMMDD>-mvp/plan.md`, `docs/plan/YYYYMMDD-mvp/plan.md`, `dist/hook-runner.cjs`, `text/html`.',
+      '',
+      '```ts',
+      'const insideFence = "src/does/not/exist.ts";',
+      '```',
+    ].join('\n');
+
+    expect(extractWorkspacePathCandidates(sample)).toEqual([
+      './src/core/docs/docHealth.ts',
+      './docs/guide(v2).md',
+      './docs/My Spec.md',
+      '/docs/setup.md',
+      'src/core/fs/fsHelpers.ts',
+      './docs/missing.md',
+      'src/ide/',
+      'docs/plan/20261206-gone/plan.md',
+      '../../etc/passwd',
+      overlongRef,
+    ]);
+
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-docpaths-'));
+    try {
+      await mkdir(path.join(tmpDir, 'src', 'core', 'docs'), { recursive: true });
+      await mkdir(path.join(tmpDir, 'src', 'core', 'fs'), { recursive: true });
+      await mkdir(path.join(tmpDir, 'docs'), { recursive: true });
+      await writeFile(path.join(tmpDir, 'src', 'core', 'docs', 'docHealth.ts'), '// ok\n', 'utf8');
+      await writeFile(path.join(tmpDir, 'src', 'core', 'fs', 'fsHelpers.ts'), '// ok\n', 'utf8');
+      await writeFile(path.join(tmpDir, 'docs', 'guide(v2).md'), '# Guide\n', 'utf8');
+      await writeFile(path.join(tmpDir, 'docs', 'My Spec.md'), '# Spec\n', 'utf8');
+      await writeFile(path.join(tmpDir, 'docs', 'setup.md'), '# Setup\n', 'utf8');
+
+      const broken = await findBrokenDocPathRefs(tmpDir, 'ARCHITECTURE.md', sample);
+      expect(broken).toEqual([
+        'broken-path-ref:./docs/missing.md',
+        'broken-path-ref:src/ide/',
+        'broken-path-ref:docs/plan/20261206-gone/plan.md',
+        'broken-path-ref:../../etc/passwd',
+        `broken-path-ref:${overlongRef}`,
+      ]);
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('contract: vibeguard-kickoff SKILL.md has balanced fences and 5 valid canonical templates', async () => {
+    const skillPath = path.resolve(__dirname, '../../../plugin/skills/vibeguard-kickoff/SKILL.md');
+    const skillContent = await readFile(skillPath, 'utf8');
+    const lines = skillContent.split(/\r?\n/);
+
+    const templates: string[] = [];
+    let activeOuterLength = 0;
+    let activeInnerLength = 0;
+    let currentTemplateLines: string[] = [];
+
+    for (const line of lines) {
+      const fenceMatch = /^(`{3,})(.*)$/.exec(line.trim());
+      if (activeOuterLength === 0) {
+        if (fenceMatch?.[1]) {
+          activeOuterLength = fenceMatch[1].length;
+          currentTemplateLines = [];
+        }
+        continue;
+      }
+
+      if (activeInnerLength > 0) {
+        if (fenceMatch?.[1] && fenceMatch[1].length >= activeInnerLength && fenceMatch[2] === '') {
+          activeInnerLength = 0;
+        }
+        currentTemplateLines.push(line);
+        continue;
+      }
+
+      if (fenceMatch?.[1]) {
+        if (fenceMatch[1].length >= activeOuterLength && fenceMatch[2] === '') {
+          templates.push(currentTemplateLines.join('\n'));
+          activeOuterLength = 0;
+          currentTemplateLines = [];
+        } else {
+          activeInnerLength = fenceMatch[1].length;
+          currentTemplateLines.push(line);
+        }
+        continue;
+      }
+
+      currentTemplateLines.push(line);
+    }
+
+    expect(activeOuterLength).toBe(0);
+    expect(activeInnerLength).toBe(0);
+    expect(templates).toHaveLength(5);
+
+    const kinds = ['PRD.md', 'plan.md', 'ARCHITECTURE.md', 'README.md', 'AGENTS.md'] as const;
+    for (let i = 0; i < kinds.length; i += 1) {
+      expect(validateDocStructure(kinds[i]!, templates[i]!)).toEqual([]);
+    }
   });
 
   it('detects Git repository inside monorepo subdirectories', async () => {
