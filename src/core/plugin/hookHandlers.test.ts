@@ -9,6 +9,7 @@ import {
   handleStop,
   isDocumentationOrConfigPath,
 } from './hookHandlers';
+import { inspectWorkspaceDocHealth } from '../docs/docHealth';
 import { loadWorkspaceRegistry } from './workspaceStore';
 
 describe('hookHandlers', () => {
@@ -635,5 +636,219 @@ describe('hookHandlers', () => {
     );
     const withSubplanTouched = await handleStop({ cwd: tempDir });
     expect(withSubplanTouched.decision).toBe('allow');
+  });
+
+  it('supports end-to-end F04 flow from empty-folder kickoff to milestone completion', async () => {
+    const dataDir = path.join(tempDir, '.vg-data');
+
+    // 1. Empty folder: SessionStart recommends vibeguard-kickoff; app writes prompt non-blockingly
+    const emptySession = await handleSessionStart({ cwd: tempDir }, { dataDir });
+    const emptyMsg = emptySession.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(emptyMsg).toContain('Workspace phase: empty-folder');
+    expect(emptyMsg).toContain('vibeguard-kickoff');
+
+    const docWrite = await handlePreToolUse(
+      {
+        cwd: tempDir,
+        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'PRD.md') } },
+      },
+      { dataDir },
+    );
+    expect(docWrite.decision).toBe('allow');
+
+    const appWriteBeforeKickoff = await handlePreToolUse(
+      {
+        cwd: tempDir,
+        toolCall: { name: 'write_file', args: { Path: path.join(tempDir, 'src/app.ts') } },
+      },
+      { dataDir },
+    );
+    expect(appWriteBeforeKickoff.decision).toBe('ask');
+    expect(appWriteBeforeKickoff.reason).toContain('vibeguard-kickoff');
+
+    // 2. Kickoff: create the 5 canonical docs
+    mkdirSync(path.join(tempDir, 'docs', 'plan', '20261207-mvp'), { recursive: true });
+    mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+    writeFileSync(path.join(tempDir, 'src', 'app.ts'), 'export const app = "init";\n', 'utf8');
+    writeFileSync(
+      path.join(tempDir, 'PRD.md'),
+      [
+        '# PRD — Demo App',
+        '',
+        '## 1. Problem & Value Proposition',
+        'Teams need fast local checks.',
+        '',
+        '## 2. Guiding Principles',
+        '1. **Keep it simple:** Zero hidden state.',
+        '',
+        '## 3. User Journey & Scope',
+        '- **In Scope:** CLI health check.',
+        '',
+        '## 4. Requirements & Acceptance Criteria',
+        '- **`REQ-01` (Health):** Report workspace status cleanly.',
+        '  _Acceptance Criteria:_ Exit 0 on healthy workspace.',
+        '',
+        '## 5. High-Level Architecture',
+        '```text',
+        'src/',
+        '└── app.ts',
+        '```',
+      ].join('\n'),
+      'utf8',
+    );
+    const planPath = path.join(tempDir, 'docs', 'plan', '20261207-mvp', 'plan.md');
+    writeFileSync(
+      planPath,
+      [
+        '# Plan — MVP (`2026-12-07`)',
+        '',
+        '**Type:** `feat`',
+        '**References:** `REQ-01`',
+        '',
+        '## Goal Description',
+        'Implement the initial MVP entrypoint.',
+        '',
+        '## Proposed Changes',
+        '- **[NEW]** `src/app.ts` — Application entrypoint',
+        '',
+        '#### Execution Checklist',
+        '- [ ] Implement API entrypoint',
+        '- [ ] Add unit tests',
+        '',
+        '## Verification Plan',
+        '- `npm test`',
+      ].join('\n'),
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'ARCHITECTURE.md'),
+      [
+        '# ARCHITECTURE — Demo App',
+        '',
+        '## 1. Guiding Principles',
+        '- **Separation of Concerns:** Keep domain pure.',
+        '',
+        '## 2. Tech Stack',
+        '- **Language:** TypeScript',
+        '',
+        '## 3. Module Layout',
+        '```text',
+        'src/',
+        '└── app.ts',
+        '```',
+        '',
+        '## 4. Key Data Flows',
+        '1. Read input and return status.',
+        '',
+        '## 5. Testing Strategy',
+        '- **Unit Tests:** Vitest',
+      ].join('\n'),
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'README.md'),
+      [
+        '# Demo App',
+        '',
+        '## Why Demo App',
+        'Fast local checks.',
+        '',
+        '## Installation',
+        '```bash',
+        'npm install',
+        '```',
+        '',
+        '## Verification',
+        '```bash',
+        'npm test',
+        '```',
+      ].join('\n'),
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'AGENTS.md'),
+      [
+        '# AGENTS.md — Demo App',
+        '',
+        '## 1. Mission & Posture',
+        'Pragmatic engineering.',
+        '',
+        '## 2. Architecture & Boundaries',
+        '- Keep core pure.',
+        '',
+        '## 3. Technical Constraints & Quality',
+        '- Strict typing, zero any.',
+        '',
+        '<!-- VIBEGUARD:START -->',
+        '<!-- VIBEGUARD:END -->',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const afterKickoff = await inspectWorkspaceDocHealth(tempDir);
+    expect(afterKickoff.phase).toBe('needs-setup');
+    expect(afterKickoff.structureWarningsCount).toBe(0);
+    expect(afterKickoff.activePlanPath).toBe('docs/plan/20261207-mvp/plan.md');
+    expect(afterKickoff.prdProgress).toMatchObject({
+      done: 0,
+      total: 2,
+      percent: 0,
+      nextTask: 'Implement API entrypoint',
+    });
+
+    // 3. Setup baseline (Git + .editorconfig + lefthook.yml) -> transitions to in-progress
+    execFileSync('git', ['init', '-b', 'main'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.email', 'test@vibeguard.dev'], { cwd: tempDir });
+    execFileSync('git', ['config', 'user.name', 'VibeGuard Test'], { cwd: tempDir });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: tempDir });
+    writeFileSync(path.join(tempDir, '.editorconfig'), 'root = true\n', 'utf8');
+    writeFileSync(path.join(tempDir, 'lefthook.yml'), 'pre-commit:\n  commands: {}\n', 'utf8');
+    execFileSync('git', ['add', '-A'], { cwd: tempDir });
+    execFileSync('git', ['commit', '--no-gpg-sign', '-m', 'chore: kickoff and setup'], {
+      cwd: tempDir,
+    });
+
+    const inProgressSession = await handleSessionStart({ cwd: tempDir }, { dataDir });
+    const inProgressMsg = inProgressSession.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(inProgressMsg).toContain('Workspace phase: in-progress');
+    expect(inProgressMsg).toContain(
+      'Plan (docs/plan/20261207-mvp/plan.md) progress: 0/2 (0%) — Next task: "Implement API entrypoint"',
+    );
+    expect(inProgressMsg).toContain('vibeguard-milestone');
+
+    // 4. Modify app code without updating plan -> Stop reminds to update active plan
+    writeFileSync(path.join(tempDir, 'src', 'app.ts'), 'export const app = "v1";\n', 'utf8');
+    const stopCheck = await handleStop({ cwd: tempDir }, { dataDir });
+    expect(stopCheck.decision).toBe('continue');
+    expect(stopCheck.reason).toContain('docs/plan/20261207-mvp/plan.md');
+
+    // 5. Complete checklist -> transitions to ready-for-release
+    writeFileSync(
+      planPath,
+      [
+        '# Plan — MVP (`2026-12-07`)',
+        '',
+        '**Type:** `feat`',
+        '**References:** `REQ-01`',
+        '',
+        '## Goal Description',
+        'Implement the initial MVP entrypoint.',
+        '',
+        '## Proposed Changes',
+        '- **[NEW]** `src/app.ts` — Application entrypoint',
+        '',
+        '#### Execution Checklist',
+        '- [x] Implement API entrypoint',
+        '- [x] Add unit tests',
+        '',
+        '## Verification Plan',
+        '- `npm test`',
+      ].join('\n'),
+      'utf8',
+    );
+    const readySession = await handleSessionStart({ cwd: tempDir }, { dataDir });
+    const readyMsg = readySession.injectSteps?.[0]?.systemMessage.systemMessage ?? '';
+    expect(readyMsg).toContain('Workspace phase: ready-for-release');
+    expect(readyMsg).toContain('100%');
   });
 });

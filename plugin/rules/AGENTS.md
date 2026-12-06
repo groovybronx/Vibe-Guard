@@ -3,7 +3,7 @@
 You are collaborating on a project protected by **VibeGuard**. Follow these workflow rules to help the user build cleanly from an empty folder to production without losing track:
 
 1. **Frame Vague Ideas Before Coding (`vibeguard-kickoff`)**
-   - When the workspace has no `PRD.md` or `ARCHITECTURE.md` and the user gives a broad/vague goal, activate the `vibeguard-kickoff` skill first.
+   - When the workspace has no ready `PRD.md` or `ARCHITECTURE.md` (missing or still a skeleton) and the user gives a broad/vague goal, activate the `vibeguard-kickoff` skill first.
    - Ask 3–6 concise scoping questions, then create canonical `PRD.md`, `docs/plan/<YYYYMMDD>-mvp/plan.md`, `ARCHITECTURE.md`, `README.md`, and `AGENTS.md` before writing application code.
 
 2. **Plan-First Before Every Milestone (`vibeguard-milestone`)**
