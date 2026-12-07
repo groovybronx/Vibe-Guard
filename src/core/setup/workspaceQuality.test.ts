@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import { buildPolyglotGitignore } from './gitignoreGenerator';
 import {
   applyWorkspaceQualityBaseline,
   buildEditorConfig,
+  hasWorkspaceQualityBaseline,
   mergeVscodeExtensions,
   mergeVscodeSettings,
 } from './workspaceQuality';
@@ -154,6 +155,26 @@ describe('gitignoreGenerator & workspaceQuality', () => {
         fetchImpl: mockFetch,
       });
       expect(second.touchedFiles).toEqual([]);
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('checks baseline presence, builds 4-space EditorConfig for non-Node stacks, and surfaces malformed JSON warnings', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vibeguard-quality-warn-'));
+    try {
+      expect(await hasWorkspaceQualityBaseline(tmpDir)).toBe(false);
+
+      const rustJavaEditorConfig = buildEditorConfig([STACK_PROFILES.rust, STACK_PROFILES.java]);
+      expect(rustJavaEditorConfig).toContain('[*.{rs,java,kt}]');
+      expect(rustJavaEditorConfig).toContain('indent_size = 4');
+
+      await mkdir(path.join(tmpDir, '.vscode'), { recursive: true });
+      await writeFile(path.join(tmpDir, '.vscode', 'settings.json'), '{ invalid json', 'utf8');
+
+      const res = await applyWorkspaceQualityBaseline(tmpDir, [STACK_PROFILES.generic]);
+      expect(res.warnings.some((w) => w.includes('.vscode/settings.json'))).toBe(true);
+      expect(await hasWorkspaceQualityBaseline(tmpDir)).toBe(true);
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }
