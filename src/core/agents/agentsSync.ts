@@ -282,3 +282,63 @@ export function hasSyncChanges(existingContent: string | null, nextContent: stri
     normalizeForChangeComparison(existingContent) !== normalizeForChangeComparison(nextContent)
   );
 }
+
+const LEARNED_RULE_LINE_RE = /^- (.+?) _\(x(\d+)\)_$/;
+
+/**
+ * Extracts previously synced learned rules and their occurrence counts from an existing
+ * AGENTS.md managed block so subsequent syncs preserve historical counts.
+ */
+export function extractExistingLearnedRules(existingAgents: string | null): RecommendedRule[] {
+  if (!existingAgents) {
+    return [];
+  }
+  const startIdx = existingAgents.indexOf(VIBEGUARD_START_MARKER);
+  const endIdx = existingAgents.indexOf(VIBEGUARD_END_MARKER);
+  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
+    return [];
+  }
+  const managedSlice = existingAgents.slice(startIdx + VIBEGUARD_START_MARKER.length, endIdx);
+  const rules: RecommendedRule[] = [];
+  for (const rawLine of managedSlice.split(/\r?\n/)) {
+    const match = LEARNED_RULE_LINE_RE.exec(rawLine.trim());
+    if (!match) {
+      continue;
+    }
+    const text = match[1].trim();
+    const count = Number.parseInt(match[2], 10);
+    rules.push({
+      id: `existing:${rules.length}`,
+      category: 'radar',
+      count: Number.isFinite(count) && count > 0 ? count : 1,
+      text,
+    });
+  }
+  return rules;
+}
+
+/**
+ * Merges previously synced learned rules with newly derived Radar recommendations,
+ * preserving existing entries and keeping the highest occurrence count per rule text.
+ */
+export function mergeLearnedRules(
+  existingRules: readonly RecommendedRule[],
+  recommendedRules: readonly RecommendedRule[],
+): RecommendedRule[] {
+  const merged = new Map<string, RecommendedRule>();
+  for (const rule of existingRules) {
+    merged.set(rule.text, rule);
+  }
+  for (const rule of recommendedRules) {
+    const prev = merged.get(rule.text);
+    if (prev) {
+      merged.set(rule.text, {
+        ...rule,
+        count: Math.max(prev.count, rule.count),
+      });
+    } else {
+      merged.set(rule.text, rule);
+    }
+  }
+  return Array.from(merged.values());
+}

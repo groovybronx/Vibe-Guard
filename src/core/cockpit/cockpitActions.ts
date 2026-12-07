@@ -3,12 +3,11 @@ import * as path from 'node:path';
 import {
   buildManagedSection,
   buildPolyglotProjectContext,
+  extractExistingLearnedRules,
   hasSyncChanges,
   mergeAgentsMarkdown,
-  VIBEGUARD_END_MARKER,
-  VIBEGUARD_START_MARKER,
+  mergeLearnedRules,
 } from '../agents/agentsSync';
-import type { RecommendedRule } from '../agents/ruleTracker';
 import { readFileIfExists } from '../fs/fsHelpers';
 import { GitClient, type InitRepositoryResult } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
@@ -60,58 +59,6 @@ interface SetupLefthookExecutionResult {
   tools: ExternalToolsStatus;
   writeResult: WriteLefthookResult | null;
   installWarning?: string;
-}
-
-const LEARNED_RULE_LINE_RE = /^- (.+?) _\(x(\d+)\)_$/;
-
-function extractExistingLearnedRules(existingAgents: string | null): RecommendedRule[] {
-  if (!existingAgents) {
-    return [];
-  }
-  const startIdx = existingAgents.indexOf(VIBEGUARD_START_MARKER);
-  const endIdx = existingAgents.indexOf(VIBEGUARD_END_MARKER);
-  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
-    return [];
-  }
-  const managedSlice = existingAgents.slice(startIdx + VIBEGUARD_START_MARKER.length, endIdx);
-  const rules: RecommendedRule[] = [];
-  for (const rawLine of managedSlice.split(/\r?\n/)) {
-    const match = LEARNED_RULE_LINE_RE.exec(rawLine.trim());
-    if (!match) {
-      continue;
-    }
-    const text = match[1].trim();
-    const count = Number.parseInt(match[2], 10);
-    rules.push({
-      id: `existing:${rules.length}`,
-      category: 'radar',
-      count: Number.isFinite(count) && count > 0 ? count : 1,
-      text,
-    });
-  }
-  return rules;
-}
-
-function mergeLearnedRules(
-  existingRules: readonly RecommendedRule[],
-  recommendedRules: readonly RecommendedRule[],
-): RecommendedRule[] {
-  const merged = new Map<string, RecommendedRule>();
-  for (const rule of existingRules) {
-    merged.set(rule.text, rule);
-  }
-  for (const rule of recommendedRules) {
-    const prev = merged.get(rule.text);
-    if (prev) {
-      merged.set(rule.text, {
-        ...rule,
-        count: Math.max(prev.count, rule.count),
-      });
-    } else {
-      merged.set(rule.text, rule);
-    }
-  }
-  return Array.from(merged.values());
 }
 
 async function executeInitGit(workspaceRoot: string): Promise<InitRepositoryResult> {

@@ -4,8 +4,10 @@ import {
   buildManagedSection,
   buildPolyglotProjectContext,
   detectProjectContextFromPackageJson,
+  extractExistingLearnedRules,
   hasSyncChanges,
   mergeAgentsMarkdown,
+  mergeLearnedRules,
   VIBEGUARD_END_MARKER,
   VIBEGUARD_START_MARKER,
 } from './agentsSync';
@@ -181,5 +183,60 @@ describe('agentsSync', () => {
       context,
     );
     expect(hasSyncChanges(day1, changedRules)).toBe(true);
+  });
+
+  it('extracts and merges learned rules while keeping historical max counts', () => {
+    const context = detectProjectContextFromPackageJson(null, 'demo-app');
+    const initialDoc = mergeAgentsMarkdown(
+      null,
+      buildManagedSection(
+        [
+          ...SAMPLE_RULES,
+          {
+            id: 'radar:secrets-public-env',
+            category: 'radar',
+            count: 5,
+            text: 'Never expose secret credentials via public client prefixes.',
+          },
+        ],
+        context,
+        '2026-12-03',
+      ),
+      context,
+    );
+
+    const extracted = extractExistingLearnedRules(initialDoc);
+    expect(extracted).toHaveLength(2);
+    expect(extracted[0]?.count).toBe(3);
+
+    const merged = mergeLearnedRules(extracted, [
+      {
+        id: 'radar:secrets-public-env',
+        category: 'radar',
+        count: 2,
+        text: 'Never expose secret credentials via public client prefixes.',
+      },
+      {
+        id: 'radar:cost-loops',
+        category: 'radar',
+        count: 4,
+        text: 'Always declare complete dependency arrays in React useEffect hooks.',
+      },
+    ]);
+
+    expect(merged).toHaveLength(3);
+    expect(merged.find((r) => r.text.includes('public client prefixes'))?.count).toBe(5);
+    expect(merged.find((r) => r.text.includes('useEffect'))?.count).toBe(4);
+  });
+
+  it('preserves content when an orphan VIBEGUARD:START marker has no matching END marker', () => {
+    const broken = `# Custom Rules\n\n${VIBEGUARD_START_MARKER}\n- Manual note kept intact.`;
+    const context = detectProjectContextFromPackageJson(null, 'demo-app');
+    const section = buildManagedSection([], context, '2026-12-04');
+    const merged = mergeAgentsMarkdown(broken, section, context);
+
+    expect(merged).toContain('- Manual note kept intact.');
+    expect(merged).toContain(VIBEGUARD_END_MARKER);
+    expect(extractExistingLearnedRules(broken)).toEqual([]);
   });
 });

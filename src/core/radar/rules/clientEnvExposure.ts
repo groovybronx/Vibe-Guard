@@ -22,6 +22,75 @@ const PUBLIC_SECRET_IDENTIFIER_REGEX = new RegExp(`\\b${PUBLIC_SECRET_KEY_PATTER
 
 const COMMENT_LINE_REGEX = /^\s*(?:\/\/|\/\*|\*|#)/;
 
+/**
+ * Replaces JS/TS single-line (`//`) and block (`/* ... *\/`) comments outside string/template
+ * literals with spaces while preserving newlines and character offsets.
+ */
+function maskJsComments(content: string): string {
+  const out: string[] = [];
+  let i = 0;
+  const len = content.length;
+
+  while (i < len) {
+    const ch = content[i];
+    const next = content[i + 1];
+
+    // String or template literals: copy verbatim, respecting backslash escapes
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      out.push(ch);
+      i += 1;
+      while (i < len) {
+        const inner = content[i];
+        out.push(inner);
+        if (inner === '\\' && i + 1 < len) {
+          out.push(content[i + 1]);
+          i += 2;
+          continue;
+        }
+        i += 1;
+        if (inner === quote) {
+          break;
+        }
+      }
+      continue;
+    }
+
+    // Single-line comment
+    if (ch === '/' && next === '/') {
+      out.push(' ', ' ');
+      i += 2;
+      while (i < len && content[i] !== '\n' && content[i] !== '\r') {
+        out.push(' ');
+        i += 1;
+      }
+      continue;
+    }
+
+    // Multi-line block comment
+    if (ch === '/' && next === '*') {
+      out.push(' ', ' ');
+      i += 2;
+      while (i < len) {
+        if (content[i] === '*' && content[i + 1] === '/') {
+          out.push(' ', ' ');
+          i += 2;
+          break;
+        }
+        const c = content[i];
+        out.push(c === '\n' || c === '\r' ? c : ' ');
+        i += 1;
+      }
+      continue;
+    }
+
+    out.push(ch);
+    i += 1;
+  }
+
+  return out.join('');
+}
+
 function makeRange(lineIndex: number, startCol: number, matchLength: number): TextRange {
   return {
     start: { line: lineIndex, character: Math.max(0, startCol) },
@@ -93,7 +162,9 @@ function createExposureFinding(
 export function checkClientEnvExposure({ filePath, content }: RadarRuleInput): DiagnosticFinding[] {
   const findings: DiagnosticFinding[] = [];
   const seenPositions = new Set<string>();
-  const lines = content.split(/\r?\n/);
+  const rawLines = content.split(/\r?\n/);
+  const maskedContent = maskJsComments(content);
+  const lines = maskedContent.split(/\r?\n/);
 
   const pushUnique = (
     lineIdx: number,
@@ -118,15 +189,15 @@ export function checkClientEnvExposure({ filePath, content }: RadarRuleInput): D
     PUBLIC_SECRET_ACCESS_REGEX.lastIndex = 0;
     let match = PUBLIC_SECRET_ACCESS_REGEX.exec(line);
     while (match !== null) {
-      pushUnique(lineIdx, match.index, match[0].length, line);
+      pushUnique(lineIdx, match.index, match[0].length, rawLines[lineIdx] ?? line);
       match = PUBLIC_SECRET_ACCESS_REGEX.exec(line);
     }
   }
 
   // Detect single-line and multi-line destructuring from process.env / import.meta.env
-  const lineStarts = buildLineStarts(content);
+  const lineStarts = buildLineStarts(maskedContent);
   ENV_DESTRUCTURE_REGEX.lastIndex = 0;
-  let destructureMatch = ENV_DESTRUCTURE_REGEX.exec(content);
+  let destructureMatch = ENV_DESTRUCTURE_REGEX.exec(maskedContent);
   while (destructureMatch !== null) {
     const inner = destructureMatch[1] ?? '';
     const innerStartOffset = destructureMatch.index + 1;
@@ -137,11 +208,11 @@ export function checkClientEnvExposure({ filePath, content }: RadarRuleInput): D
       const { line, col } = offsetToLineCol(lineStarts, absoluteOffset);
       const lineText = lines[line] ?? '';
       if (!COMMENT_LINE_REGEX.test(lineText)) {
-        pushUnique(line, col, idMatch[0].length, lineText);
+        pushUnique(line, col, idMatch[0].length, rawLines[line] ?? lineText);
       }
       idMatch = PUBLIC_SECRET_IDENTIFIER_REGEX.exec(inner);
     }
-    destructureMatch = ENV_DESTRUCTURE_REGEX.exec(content);
+    destructureMatch = ENV_DESTRUCTURE_REGEX.exec(maskedContent);
   }
 
   findings.sort((a, b) => {
