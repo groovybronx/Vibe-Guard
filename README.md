@@ -8,7 +8,7 @@
 
 An **Antigravity native plugin** (IDE, 2.0, & `agy` CLI) that guides AI-assisted projects from an empty folder to production — with `PRD.md` framing, plan-first milestones, polyglot pro tooling, and an isolated Git safety net.
 
-![Version](https://img.shields.io/badge/version-0.19.0?style=flat-square) <!-- x-release-please-version -->
+![Version](https://img.shields.io/badge/version-0.19.1?style=flat-square) <!-- x-release-please-version -->
 ![Platform](https://img.shields.io/badge/platform-Antigravity_Plugin-8250df?style=flat-square)
 ![Polyglot](https://img.shields.io/badge/stacks-polyglot-8250df?style=flat-square)
 
