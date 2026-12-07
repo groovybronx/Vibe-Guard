@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -13,7 +22,12 @@ import {
 import { COCKPIT_ACTION_NAMES } from '../../core/cockpit/cockpitService';
 import { recordActiveWorkspace } from '../../core/plugin/workspaceStore';
 import type { SetupGuardActionTarget } from '../../core/setup/setupGuard';
-import { COCKPIT_RESOURCE_URI, createVibeGuardMcpServer, MCP_APP_MIME_TYPE } from './mcpServer';
+import {
+  COCKPIT_RESOURCE_URI,
+  createVibeGuardMcpServer,
+  MCP_APP_MIME_TYPE,
+  resolveAppHtmlPath,
+} from './mcpServer';
 
 describe('mcpServer', () => {
   let tempDir: string;
@@ -494,6 +508,56 @@ describe('mcpServer', () => {
       expect(textBlock?.text ?? '').toContain('Code hygiene: 1 oversized file(s) (>500 LOC)');
     } finally {
       await Promise.all([client.close(), server.close()]);
+    }
+  });
+
+  it('never falls back to homeDir when process.cwd() equals homeDir', async () => {
+    const fakeHome = mkdtempSync(path.join(os.tmpdir(), 'vg-mcp-home-cwd-'));
+    const prevCwd = process.cwd();
+    process.chdir(fakeHome);
+
+    const server = createVibeGuardMcpServer({
+      dataDir,
+      pluginRoot: pluginDir,
+      homeDir: fakeHome,
+      readAppHtml: async () => '<html></html>',
+    });
+    const client = new Client({ name: 'home-cwd-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const callRes = await client.callTool({ name: 'vibeguard_cockpit', arguments: {} });
+      const sc = callRes.structuredContent as { workspaceResolved?: boolean };
+      expect(sc.workspaceResolved).toBe(false);
+    } finally {
+      process.chdir(prevCwd);
+      rmSync(fakeHome, { recursive: true, force: true });
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
+
+  it('supports VIBEGUARD_APP_HTML override and produces a CSP-safe cockpit-app.html bundle', () => {
+    const prevOverride = process.env.VIBEGUARD_APP_HTML;
+    try {
+      process.env.VIBEGUARD_APP_HTML = '/tmp/custom-cockpit.html';
+      expect(resolveAppHtmlPath()).toBe('/tmp/custom-cockpit.html');
+    } finally {
+      if (prevOverride === undefined) {
+        delete process.env.VIBEGUARD_APP_HTML;
+      } else {
+        process.env.VIBEGUARD_APP_HTML = prevOverride;
+      }
+    }
+
+    const builtHtmlPath = path.resolve(process.cwd(), 'plugin/dist/cockpit-app.html');
+    if (existsSync(builtHtmlPath)) {
+      const html = readFileSync(builtHtmlPath, 'utf8');
+      expect(html).toContain('<html lang="en">');
+      expect(html).not.toMatch(/<script\s+src=/i);
+      expect(html).not.toMatch(/<link\s+[^>]*href=/i);
+      expect(html).not.toMatch(/@import\s+/i);
+      expect(html).not.toMatch(/\sonclick=/i);
     }
   });
 });

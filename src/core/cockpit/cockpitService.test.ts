@@ -362,4 +362,21 @@ describe('cockpitService', () => {
     ) as Record<string, string>;
     expect(manifest['.']).toBe('2.4.0');
   });
+
+  it('handles initGit and non-git / empty-snapshot guardrails cleanly', async () => {
+    const snapFail = await runCockpitAction(tempDir, 'createSnapshot');
+    expect(snapFail.ok).toBe(false);
+    expect(snapFail.message).toContain('Git');
+
+    const gitInitRes = await runCockpitAction(tempDir, 'initGit');
+    expect(gitInitRes.ok).toBe(true);
+    expect(gitInitRes.snapshot.isGitRepo).toBe(true);
+
+    const rollbackFail = await runCockpitAction(tempDir, 'rollbackLatest');
+    expect(rollbackFail.ok).toBe(false);
+    expect(rollbackFail.message).toContain('No snapshot available to restore.');
+
+    const ciEmptyRes = await runCockpitAction(tempDir, 'setupCi');
+    expect(ciEmptyRes.ok).toBe(false);
+  });
 });

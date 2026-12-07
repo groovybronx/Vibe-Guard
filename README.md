@@ -41,7 +41,7 @@ VibeGuard is distributed as a self-contained **Antigravity Plugin** (`plugin/`) 
 
 ### Option 1: Install from GitHub Releases (Recommended)
 
-1. Download and extract `vibeguard-plugin-*.zip` from the [**Releases**](../../releases) page.
+1. Download and extract `vibeguard-plugin-*.zip` from the [**Releases**](https://github.com/groovybronx/Vibe-Guard/releases) page.
 2. Point Antigravity (IDE, 2.0, or `agy` CLI) to the extracted `plugin/` directory (containing `plugin.json`, `hooks.json`, `mcp_config.json`, `rules/`, `skills/`, and `dist/`).
 
 ### Option 2: Build from Source

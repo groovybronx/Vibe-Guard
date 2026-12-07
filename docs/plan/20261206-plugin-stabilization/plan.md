@@ -1,7 +1,10 @@
 # Plan — Plugin Stabilization, Slim-Down & 1-by-1 Feature Validation (2026-12-06)
 
 **Type:** `refactor` / `fix` / `docs`
-**Goal:** Eliminate duplicate legacy surfaces (`src/ide/` and `src/web/`), fix all P0 security/performance/reliability findings from the 2026-12-06 audit, and systematically verify, document, and sign off every plugin feature 1-by-1 so the codebase stays lean, predictable, and drift-free.
+
+## Goal
+
+Eliminate duplicate legacy surfaces (`src/ide/` and `src/web/`), fix all P0 security/performance/reliability findings from the 2026-12-06 audit, and systematically verify, document, and sign off every plugin feature 1-by-1 so the codebase stays lean, predictable, and drift-free.
 
 ---
 
@@ -21,7 +24,7 @@
 - [x] **Phase 0 — Development Hygiene:** Disable the globally installed VibeGuard plugin while developing inside `Vibe-Guard`, and execute each phase on a dedicated branch (`1 PR` per phase).
 - [x] **Chantier A — Plugin-Only Slim-Down & EN-Only Simplification** → [chantier-a-slim-down.md](./chantier-a-slim-down.md) (branch `refactor/remove-ide-web`)
 - [x] **Chantier B — P0 Security, Performance, Version & Contract Hardening** → [chantier-b-p0-hardening.md](./chantier-b-p0-hardening.md) (branch `fix/audit-p0-hardening`)
-- [ ] **Chantier C — 1-by-1 Feature Validation (`F01`–`F12`)** → Just-in-time mini-plan per feature on the clean post-B codebase.
+- [x] **Chantier C — 1-by-1 Feature Validation (`F01`–`F12`)** → Just-in-time mini-plan per feature on the clean post-B codebase.
 
 ---
 
@@ -46,5 +49,5 @@
 - [x] **F08 — Local Git Hooks Guard (Lefthook + Gitleaks + Conventional Commits)** (`src/core/setup/hooksGuard.ts` → [f08-local-git-hooks-guard.md](./f08-local-git-hooks-guard.md)): Safe `{staged_files}` quoting, graceful degradation when binaries are absent, and OS install hints.
 - [x] **F09 — GitHub Security, Polyglot CI & Release Guard** (`src/core/github/githubSecurity.ts`, `src/core/setup/githubWorkflow.ts`, `src/core/release/releaseGuard.ts` → [f09-github-security-ci-release.md](./f09-github-security-ci-release.md)): Secret Scanning + Push Protection, Dependabot alerts/updates + `.github/dependabot.yml`, CodeQL Default Setup, default branch Ruleset, CI workflow, and `release-please` + `CHANGELOG.md`.
 - [x] **F10 — Real-Time Vibecoding Radar & Polyglot `AGENTS.md` Sync** (`src/core/radar/`, `src/core/agents/` → [f10-radar-and-agents-sync.md](./f10-radar-and-agents-sync.md)): `clientEnvExposure`, `costLoops`, bounded scanning, and non-destructive `AGENTS.md` sync.
-- [ ] **F11 — MCP Server & Unified Cockpit MCP App** (`plugin/mcp_config.json`, `src/plugin/mcp/mcpServer.ts`, `src/plugin/mcp/app/cockpitApp.ts`, `src/core/cockpit/`, `src/core/setup/setupGuard.ts`): Clean first-launch workspace resolution, Setup Guard accordions, 1-click actions, EN-only consistency, and CSP-safe bundle.
-- [ ] **F12 — Self-Alignment, CI/CD, Sandbox Field Test & Rebranding Readiness** (`.github/workflows/`, `PRD.md`, `ARCHITECTURE.md`, `README.md`, `AGENTS.md`, `docs/plan/20261205-onevibe-rebranding/plan.md`): Migrate VibeGuard's own docs to its canonical schemas, clean merged branches & triage Dependabot PRs, run full field test in a fresh sandbox repo, then proceed cleanly to OneVibe rebranding.
+- [x] **F11 — MCP Server & Unified Cockpit MCP App** (`plugin/mcp_config.json`, `src/plugin/mcp/mcpServer.ts`, `src/plugin/mcp/workspaceResolution.ts`, `src/plugin/mcp/app/cockpitApp.ts`, `src/plugin/mcp/app/cockpitRenderer.ts`, `src/core/cockpit/`, `src/core/setup/setupGuard.ts` → [f11-mcp-cockpit-app.md](./f11-mcp-cockpit-app.md)): Clean first-launch workspace resolution, Setup Guard accordions, 1-click actions, EN-only consistency, and CSP-safe bundle.
+- [x] **F12 — Self-Alignment, CI/CD, Sandbox Field Test & Rebranding Readiness** (`.github/workflows/`, `PRD.md`, `ARCHITECTURE.md`, `README.md`, `AGENTS.md`, `docs/plan/20261205-onevibe-rebranding/plan.md` → [f12-self-alignment.md](./f12-self-alignment.md)): Migrate VibeGuard's own docs to its canonical schemas, clean merged branches & triage Dependabot PRs, run full field test in a fresh sandbox repo, then proceed cleanly to OneVibe rebranding.
