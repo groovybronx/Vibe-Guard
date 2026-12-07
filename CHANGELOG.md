@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.20.0...vibeguard-antigravity-v0.21.0) (2026-12-07)
+
+
+### Features
+
+* finalize F11 MCP Cockpit hardening and F12 self-alignment ([#48](https://github.com/groovybronx/Vibe-Guard/issues/48)) ([8d1dd34](https://github.com/groovybronx/Vibe-Guard/commit/8d1dd3443fd699f594aa6b4525b7dc97afd989d9))
+
 ## [0.20.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.19.2...vibeguard-antigravity-v0.20.0) (2026-12-07)
 
 
