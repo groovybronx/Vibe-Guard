@@ -8,7 +8,9 @@ import {
   buildLefthookConfig,
   detectExternalTools,
   escapeYamlDoubleQuoted,
+  getInstallHintsForPlatform,
   hasLefthookConfig,
+  installLefthookHooks,
   writeLefthookConfig,
 } from './hooksGuard';
 
@@ -148,6 +150,51 @@ describe('hooksGuard', () => {
           '\n',
         ),
       );
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('provides OS-specific install hints, detects .lefthook.yml, emits stage_fixed, and skips missing binaries gracefully', async () => {
+    const winHints = getInstallHintsForPlatform('win32');
+    expect(winHints.lefthook).toContain('winget');
+    expect(winHints.gitleaks).toContain('winget');
+
+    const linuxHints = getInstallHintsForPlatform('linux');
+    expect(linuxHints.lefthook).toContain('go install');
+    expect(linuxHints.gitleaks).toContain('gitleaks');
+
+    const yml = buildLefthookConfig([STACK_PROFILES.node]);
+    expect(yml).toContain('stage_fixed: true');
+
+    const missingBinYml = buildLefthookConfig([
+      {
+        ...STACK_PROFILES.generic,
+        lefthookCommands: [
+          {
+            id: 'missing-tool',
+            glob: '*.ts',
+            requiredBinary: 'definitely-not-installed-binary-xyz',
+            runCommand: 'definitely-not-installed-binary-xyz {staged_files}',
+            installHint: 'install missing-tool',
+          },
+        ],
+      },
+    ]);
+    const match = /run: "sh -c '(.+)' -- \{staged_files\}"/.exec(missingBinYml);
+    expect(match?.[1]).toBeTruthy();
+    const body = match![1]!.replace(/\\"/g, '"').replace(/'\\''/g, "'");
+    const skipOut = execFileSync('sh', ['-c', body, '--', 'a.ts'], { encoding: 'utf8' });
+    expect(skipOut).toContain('skipping missing-tool');
+
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-hooks-dotfile-'));
+    try {
+      await writeFile(path.join(tmpDir, '.lefthook.yml'), 'pre-commit: {}\n', 'utf8');
+      expect(await hasLefthookConfig(tmpDir)).toBe(true);
+
+      const failInstall = await installLefthookHooks(tmpDir);
+      expect(failInstall.installed).toBe(false);
+      expect(failInstall.errorMessage).toBeTruthy();
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }
