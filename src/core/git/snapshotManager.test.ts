@@ -269,4 +269,13 @@ describe('SnapshotManager', () => {
     expect(stagedFiles).toContain('packages/api/staged-only.ts');
     expect(stagedFiles).not.toContain('packages/web/app.ts');
   });
+
+  it('does not create a pre-rollback-backup when target snapshot ref does not exist', async () => {
+    writeFileSync(path.join(tempDir, 'app.ts'), 'export const x = 2;\n', 'utf8');
+
+    const res = await manager.rollbackToSnapshot('refs/vibeguard/snapshots/999999-missing');
+    expect(res.restored).toBe(false);
+    expect(res.backupSnapshot).toBeNull();
+    expect(await manager.listSnapshots()).toEqual([]);
+  });
 });

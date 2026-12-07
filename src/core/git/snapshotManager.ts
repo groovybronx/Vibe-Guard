@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { t } from '../i18n';
 import type { SnapshotMeta } from '../types';
-import { GitClient, parseNullDelimitedPaths } from './gitClient';
+import { buildFallbackGitIdentityEnv, GitClient, parseNullDelimitedPaths } from './gitClient';
 
 const SNAPSHOT_REF_PREFIX = 'refs/vibeguard/snapshots';
 const AUTO_SNAPSHOT_MESSAGE_PREFIX = 'vibeguard:auto:';
@@ -143,14 +143,7 @@ export class SnapshotManager {
       let commitRes = await this.git.run(commitArgs);
       if (!commitRes.ok) {
         // Fallback identity if the user has not configured global git user.name / user.email yet.
-        const fallbackEnv: NodeJS.ProcessEnv = {
-          ...process.env,
-          GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME || 'VibeGuard',
-          GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL || 'vibeguard@local',
-          GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME || 'VibeGuard',
-          GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL || 'vibeguard@local',
-        };
-        commitRes = await this.git.run(commitArgs, { env: fallbackEnv });
+        commitRes = await this.git.run(commitArgs, { env: buildFallbackGitIdentityEnv() });
       }
       if (!commitRes.ok) {
         throw new Error(
@@ -306,6 +299,20 @@ export class SnapshotManager {
     }
 
     if (!isValidSnapshotRef(ref)) {
+      return {
+        restored: false,
+        backupSnapshot: null,
+        errorMessage: t('snapshot.error.rollbackFailed'),
+      };
+    }
+
+    const verifyRefResult = await this.git.run([
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      `${ref}^{commit}`,
+    ]);
+    if (!verifyRefResult.ok) {
       return {
         restored: false,
         backupSnapshot: null,
