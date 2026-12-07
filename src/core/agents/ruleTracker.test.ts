@@ -51,4 +51,19 @@ describe('ruleTracker', () => {
     expect(rules[0]?.id).toBe('radar:cost-loops');
     expect(rules[0]?.count).toBe(2);
   });
+
+  it('ignores blank or unknown ruleIds and sorts derived rules deterministically', () => {
+    let state = createInitialTrackerState();
+    state = recordOccurrence(state, { kind: 'radar', ruleId: '   ' }, 100);
+    state = recordOccurrence(state, { kind: 'radar', ruleId: 'unknown/rule' }, 110);
+    state = recordOccurrence(state, { kind: 'radar', ruleId: 'unknown/rule' }, 120);
+    state = recordOccurrence(state, { kind: 'radar', ruleId: 'secrets/public-env-exposure' }, 130);
+    state = recordOccurrence(state, { kind: 'radar', ruleId: 'secrets/public-env-exposure' }, 140);
+    state = recordOccurrence(state, { kind: 'radar', ruleId: 'cost-loops/missing-deps' }, 150);
+    state = recordOccurrence(state, { kind: 'radar', ruleId: 'cost-loops/missing-deps' }, 160);
+
+    expect(Object.keys(state.occurrences)).not.toContain('radar:');
+    const rules = deriveRecommendedRules(state, 2);
+    expect(rules.map((r) => r.id)).toEqual(['radar:cost-loops', 'radar:secrets-public-env']);
+  });
 });

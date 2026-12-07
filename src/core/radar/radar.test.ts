@@ -59,6 +59,22 @@ describe('Radar rules against fixtures', () => {
     expect(findings.map((f) => f.range.start.line)).toEqual([0, 0, 1, 2, 3, 5]);
   });
 
+  it('ignores multi-line block comments and trailing inline comments without ignoring strings or real code', () => {
+    const content = [
+      '/*',
+      'process.env.NEXT_PUBLIC_BLOCK_SECRET',
+      'const { VITE_BLOCK_TOKEN } = import.meta.env;',
+      '*/',
+      'const label = "/* not a comment */";',
+      'const safe = "ok"; // process.env.NEXT_PUBLIC_INLINE_SECRET',
+      'const real = process.env.NEXT_PUBLIC_REAL_SECRET;',
+    ].join('\n');
+
+    const findings = checkClientEnvExposure({ filePath: 'src/comments.ts', content });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.range.start.line).toBe(6);
+  });
+
   it('detects infinite cost loops at expected lines in costLoops.bad.tsx', () => {
     const content = readFixture('costLoops.bad.tsx');
     const findings = checkCostLoops({ filePath: 'fixtures/costLoops.bad.tsx', content });
@@ -106,6 +122,27 @@ describe('Radar rules against fixtures', () => {
     const findings = checkCostLoops({ filePath: 'fixtures/costLoops.safe.tsx', content });
     expect(findings).toHaveLength(0);
   });
+
+  it('detects nested async helper network calls inside useEffect without deps and tolerates partial syntax', () => {
+    const content = [
+      'function Panel() {',
+      '  useEffect(() => {',
+      '    async function load() {',
+      '      await fetch("/api/panel");',
+      '    }',
+      '    void load();',
+      '  });',
+      '}',
+    ].join('\n');
+
+    const findings = checkCostLoops({ filePath: 'src/Panel.tsx', content });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.ruleId).toBe('cost-loops/missing-deps');
+
+    const brokenSyntax = 'useEffect(() => { fetch("/api/x"); }';
+    const recovered = checkCostLoops({ filePath: 'src/Broken.tsx', content: brokenSyntax });
+    expect(recovered.length).toBeGreaterThanOrEqual(0);
+  });
 });
 
 describe('analyzeDocument', () => {
@@ -148,12 +185,13 @@ describe('analyzeDocument', () => {
     expect(findings[0]?.ruleId).toBe('secrets/public-env-exposure');
   });
 
-  it('collectWorkspaceRadarFiles skips ignored directories and handles missing roots gracefully', async () => {
+  it('collectWorkspaceRadarFiles skips ignored directories, sorts paths deterministically, and handles missing roots gracefully', async () => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-radar-walk-'));
     try {
       await mkdir(path.join(tmpDir, 'src'), { recursive: true });
       await mkdir(path.join(tmpDir, 'node_modules', 'pkg'), { recursive: true });
-      await writeFile(path.join(tmpDir, 'src', 'index.ts'), 'export const x = 1;', 'utf8');
+      await writeFile(path.join(tmpDir, 'src', 'z.ts'), 'export const z = 1;', 'utf8');
+      await writeFile(path.join(tmpDir, 'src', 'a.ts'), 'export const a = 1;', 'utf8');
       await writeFile(path.join(tmpDir, 'src', 'notes.md'), '# Notes', 'utf8');
       await writeFile(
         path.join(tmpDir, 'node_modules', 'pkg', 'ignored.ts'),
@@ -162,7 +200,7 @@ describe('analyzeDocument', () => {
       );
 
       const files = await collectWorkspaceRadarFiles(tmpDir);
-      expect(files).toEqual(['src/index.ts']);
+      expect(files).toEqual(['src/a.ts', 'src/z.ts']);
 
       const missing = await collectWorkspaceRadarFiles(path.join(tmpDir, 'does-not-exist'));
       expect(missing).toEqual([]);

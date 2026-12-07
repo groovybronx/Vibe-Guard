@@ -120,5 +120,6 @@ export async function collectWorkspaceRadarFiles(workspaceRoot: string): Promise
   }
 
   await walk(workspaceRoot);
+  results.sort((a, b) => a.localeCompare(b));
   return results;
 }
