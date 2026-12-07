@@ -2,7 +2,7 @@
   "name": "vibeguard-antigravity",
   "displayName": "VibeGuard",
   "description": "Active project guardrail and workflow cockpit for AI-assisted coding: PRD framing, plan-first milestones, polyglot pro setup, and isolated Git snapshots.",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "license": "MIT",
   "repository": {
     "type": "git",
