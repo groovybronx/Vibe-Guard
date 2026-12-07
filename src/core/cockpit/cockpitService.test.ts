@@ -326,4 +326,40 @@ describe('cockpitService', () => {
       invalidateWorkspaceRadarCache();
     }
   });
+
+  it('supports setupCi and setupRelease without overwriting existing release manifest or using feature branches', async () => {
+    execFileSync('git', ['init', '-b', 'feat/demo'], { cwd: tempDir });
+    writeFileSync(path.join(tempDir, 'requirements.txt'), 'pytest\n', 'utf8');
+
+    const ciRes = await runCockpitAction(tempDir, 'setupCi');
+    expect(ciRes.ok).toBe(true);
+    const ciYaml = readFileSync(path.join(tempDir, '.github', 'workflows', 'ci.yml'), 'utf8');
+    expect(ciYaml).toContain('actions/setup-python@v5');
+
+    // Pre-existing manifest with released version should be preserved
+    writeFileSync(
+      path.join(tempDir, '.release-please-manifest.json'),
+      '{\n  ".": "2.4.0"\n}\n',
+      'utf8',
+    );
+
+    const releaseRes = await runCockpitAction(tempDir, 'setupRelease');
+    expect(releaseRes.ok).toBe(true);
+    const releaseYaml = readFileSync(
+      path.join(tempDir, '.github', 'workflows', 'release-please.yml'),
+      'utf8',
+    );
+    expect(releaseYaml).toContain('- main');
+    expect(releaseYaml).not.toContain('feat/demo');
+
+    const config = JSON.parse(
+      readFileSync(path.join(tempDir, 'release-please-config.json'), 'utf8'),
+    ) as { packages: Record<string, { 'release-type': string }> };
+    expect(config.packages['.']?.['release-type']).toBe('python');
+
+    const manifest = JSON.parse(
+      readFileSync(path.join(tempDir, '.release-please-manifest.json'), 'utf8'),
+    ) as Record<string, string>;
+    expect(manifest['.']).toBe('2.4.0');
+  });
 });

@@ -102,4 +102,53 @@ describe('releaseGuard', () => {
 
     expect(generated.changelogMd).toBeNull();
   });
+
+  it('scopes TOML version extraction to project/package sections and handles malformed manifests', () => {
+    const pyprojectWithDepVersion = [
+      '[tool.pytest.ini_options]',
+      'version = "9.9.9"',
+      '',
+      '[project]',
+      'name = "demo"',
+      'version = "1.2.0"',
+    ].join('\n');
+    expect(detectReleaseProjectProfile(['pyproject.toml'], null, pyprojectWithDepVersion)).toEqual({
+      releaseType: 'python',
+      version: '1.2.0',
+    });
+
+    const malformedNode = detectReleaseProjectProfile(['package.json'], '{broken');
+    expect(malformedNode).toEqual({ releaseType: 'node', version: '0.1.0' });
+
+    const polyglot = detectReleaseProjectProfile(
+      ['package.json', 'Cargo.toml'],
+      JSON.stringify({ version: '3.1.0' }),
+    );
+    expect(polyglot).toEqual({ releaseType: 'node', version: '3.1.0' });
+  });
+
+  it('recognizes release-please.yaml, manifest, and normalizes paths in inspectReleaseSetup', () => {
+    expect(inspectReleaseSetup(['.\\release-please-config.json'])).toEqual({
+      hasWorkflowOrConfig: true,
+      hasChangelog: false,
+      isConfigured: true,
+    });
+
+    expect(
+      inspectReleaseSetup([
+        '.github\\workflows\\release-please.yaml',
+        '.release-please-manifest.json',
+      ]),
+    ).toEqual({
+      hasWorkflowOrConfig: true,
+      hasChangelog: false,
+      isConfigured: true,
+    });
+
+    const customBranch = generateReleaseGuardFiles(
+      { releaseType: 'python', version: '0.2.0' },
+      '  \n',
+    );
+    expect(customBranch.workflowYaml).toContain('- main');
+  });
 });
