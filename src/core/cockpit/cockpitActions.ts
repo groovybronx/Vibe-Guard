@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
   buildManagedSection,
@@ -9,7 +9,7 @@ import {
   VIBEGUARD_START_MARKER,
 } from '../agents/agentsSync';
 import type { RecommendedRule } from '../agents/ruleTracker';
-import { fileExists, isPathWithinDirectory, readFileIfExists } from '../fs/fsHelpers';
+import { readFileIfExists } from '../fs/fsHelpers';
 import { GitClient, type InitRepositoryResult } from '../git/gitClient';
 import { SnapshotManager } from '../git/snapshotManager';
 import {
@@ -18,13 +18,7 @@ import {
   parseGithubOwnerRepo,
   writeDependabotConfig,
 } from '../github/githubSecurity';
-import {
-  detectReleaseProjectProfile,
-  generateReleaseGuardFiles,
-  inspectReleaseSetup,
-  type ReleaseProjectProfile,
-  type ReleaseSetupStatus,
-} from '../release/releaseGuard';
+import { executeSetupRelease } from './cockpitReleaseAction';
 import { detectWorkspaceStack, writeLaunchConfig } from '../setup/debugConfig';
 import { protectEnvInGitignore, type ProtectEnvResult } from '../setup/envGuard';
 import { writeGithubCiWorkflow } from '../setup/githubWorkflow';
@@ -68,28 +62,7 @@ interface SetupLefthookExecutionResult {
   installWarning?: string;
 }
 
-interface SetupReleaseExecutionResult {
-  profile: ReleaseProjectProfile;
-  defaultBranch: string;
-  status: ReleaseSetupStatus;
-  workflowPath: string;
-  changelogPath: string;
-  createdChangelog: boolean;
-}
-
 const LEARNED_RULE_LINE_RE = /^- (.+?) _\(x(\d+)\)_$/;
-
-const RELEASE_CANDIDATE_FILES: readonly string[] = [
-  'package.json',
-  'pyproject.toml',
-  'go.mod',
-  'Cargo.toml',
-  'composer.json',
-  'pubspec.yaml',
-  '.github/workflows/release-please.yml',
-  'release-please-config.json',
-  'CHANGELOG.md',
-];
 
 function extractExistingLearnedRules(existingAgents: string | null): RecommendedRule[] {
   if (!existingAgents) {
@@ -139,15 +112,6 @@ function mergeLearnedRules(
     }
   }
   return Array.from(merged.values());
-}
-
-async function listExistingReleasePaths(workspaceRoot: string): Promise<string[]> {
-  const checked = await Promise.all(
-    RELEASE_CANDIDATE_FILES.map(async (rel) =>
-      (await fileExists(path.join(workspaceRoot, rel))) ? rel : null,
-    ),
-  );
-  return checked.filter((p): p is string => p !== null);
 }
 
 async function executeInitGit(workspaceRoot: string): Promise<InitRepositoryResult> {
@@ -204,62 +168,6 @@ async function executeSetupLefthook(
     tools,
     writeResult,
     installWarning,
-  };
-}
-
-async function executeSetupRelease(workspaceRoot: string): Promise<SetupReleaseExecutionResult> {
-  const git = new GitClient(workspaceRoot);
-  const existingPaths = await listExistingReleasePaths(workspaceRoot);
-  const status = inspectReleaseSetup(existingPaths);
-
-  const [pkg, py, cargo, pubspec, isRepo] = await Promise.all([
-    readFileIfExists(path.join(workspaceRoot, 'package.json')),
-    readFileIfExists(path.join(workspaceRoot, 'pyproject.toml')),
-    readFileIfExists(path.join(workspaceRoot, 'Cargo.toml')),
-    readFileIfExists(path.join(workspaceRoot, 'pubspec.yaml')),
-    git.isRepository(),
-  ]);
-  const profile = detectReleaseProjectProfile(existingPaths, pkg, py, {
-    cargoToml: cargo,
-    pubspecYaml: pubspec,
-  });
-  const currentBranch = isRepo ? await git.getCurrentBranch() : null;
-  const defaultBranch = currentBranch && currentBranch !== 'HEAD' ? currentBranch : 'main';
-  const generated = generateReleaseGuardFiles(profile, defaultBranch, {
-    hasExistingChangelog: status.hasChangelog,
-  });
-
-  const workflowPath = path.join(workspaceRoot, '.github', 'workflows', 'release-please.yml');
-  const configPath = path.join(workspaceRoot, 'release-please-config.json');
-  const manifestPath = path.join(workspaceRoot, '.release-please-manifest.json');
-  const changelogPath = path.join(workspaceRoot, 'CHANGELOG.md');
-  await mkdir(path.dirname(workflowPath), { recursive: true });
-  for (const target of [
-    workflowPath,
-    configPath,
-    manifestPath,
-    ...(generated.changelogMd !== null ? [changelogPath] : []),
-  ]) {
-    if (!(await isPathWithinDirectory(path.dirname(target), workspaceRoot))) {
-      throw new Error(`Refusing to write outside authorized workspace: ${target}`);
-    }
-  }
-  await Promise.all([
-    writeFile(workflowPath, generated.workflowYaml, 'utf8'),
-    writeFile(configPath, generated.configJson, 'utf8'),
-    writeFile(manifestPath, generated.manifestJson, 'utf8'),
-    ...(generated.changelogMd !== null
-      ? [writeFile(changelogPath, generated.changelogMd, 'utf8')]
-      : []),
-  ]);
-
-  return {
-    profile,
-    defaultBranch,
-    status,
-    workflowPath,
-    changelogPath,
-    createdChangelog: generated.changelogMd !== null,
   };
 }
 

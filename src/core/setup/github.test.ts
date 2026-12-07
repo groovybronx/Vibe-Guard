@@ -8,6 +8,8 @@ import {
   buildPolyglotGithubCiWorkflow,
   detectAvailableCiScripts,
   detectPackageManager,
+  getWorkspaceCiScripts,
+  hasDetectableCi,
   hasGithubWorkflow,
   writeGithubCiWorkflow,
 } from './githubWorkflow';
@@ -39,6 +41,15 @@ describe('githubWorkflow', () => {
     expect(pnpmYaml).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     expect(pnpmYaml).toMatch(/pull_request:\n\nconcurrency:/);
     expect(pnpmYaml).not.toContain('lint');
+
+    expect(buildGithubCiWorkflow([], 'npm')).toBeNull();
+    const customBranchYaml = buildGithubCiWorkflow(['test'], 'yarn', {
+      defaultBranch: 'trunk',
+      hasLockfile: false,
+    });
+    expect(customBranchYaml).toContain('      - trunk');
+    expect(customBranchYaml).toContain('run: yarn install --frozen-lockfile');
+    expect(customBranchYaml).not.toContain('cache:');
   });
 
   it('refuses to overwrite existing ci.yml unless overwrite is true', async () => {
@@ -102,5 +113,63 @@ describe('githubWorkflow', () => {
     expect(yaml).toMatch(/pull_request:\n\nconcurrency:/);
 
     expect(buildPolyglotGithubCiWorkflow([STACK_PROFILES.generic])).toBeNull();
+
+    const polyglotAll = buildPolyglotGithubCiWorkflow(
+      [
+        STACK_PROFILES.node,
+        STACK_PROFILES.rust,
+        STACK_PROFILES.dart,
+        STACK_PROFILES.dotnet,
+        STACK_PROFILES.java,
+      ],
+      { scripts: ['lint'], packageManager: 'npm', defaultBranch: 'master', hasLockfile: false },
+    );
+    expect(polyglotAll).toContain('      - master');
+    expect(polyglotAll).toContain('  node:');
+    expect(polyglotAll).toContain('run: npm run lint');
+    expect(polyglotAll).toContain('  rust:');
+    expect(polyglotAll).toContain('cargo test');
+    expect(polyglotAll).toContain('  dart:');
+    expect(polyglotAll).toContain('dart-lang/setup-dart@v1');
+    expect(polyglotAll).toContain('  dotnet:');
+    expect(polyglotAll).toContain('dotnet test');
+    expect(polyglotAll).toContain('  java:');
+    expect(polyglotAll).toContain('actions/setup-java@v4');
+
+    // Node with empty scripts is skipped in polyglot output
+    expect(
+      buildPolyglotGithubCiWorkflow([STACK_PROFILES.node], { scripts: [], packageManager: 'npm' }),
+    ).toBeNull();
+  });
+
+  it('detects workspace CI scripts, detectable CI, ci.yaml non-duplication, and noScriptsDetected', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-ci-detect-'));
+    try {
+      expect(await getWorkspaceCiScripts(tmpDir)).toEqual([]);
+      expect(await hasDetectableCi(tmpDir)).toBe(false);
+
+      const emptyRes = await writeGithubCiWorkflow(tmpDir);
+      expect(emptyRes.written).toBe(false);
+      expect(emptyRes.noScriptsDetected).toBe(true);
+
+      await writeFile(
+        path.join(tmpDir, 'package.json'),
+        JSON.stringify({ scripts: { test: 'vitest run' } }),
+        'utf8',
+      );
+      expect(await getWorkspaceCiScripts(tmpDir)).toEqual(['test']);
+      expect(await hasDetectableCi(tmpDir)).toBe(true);
+
+      await mkdir(path.join(tmpDir, '.github', 'workflows'), { recursive: true });
+      const ciYamlPath = path.join(tmpDir, '.github', 'workflows', 'ci.yaml');
+      await writeFile(ciYamlPath, 'name: Existing YAML\n', 'utf8');
+
+      const existing = await writeGithubCiWorkflow(tmpDir, false);
+      expect(existing.written).toBe(false);
+      expect(existing.alreadyExists).toBe(true);
+      expect(existing.filePath).toBe(ciYamlPath);
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

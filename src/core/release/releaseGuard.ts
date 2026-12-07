@@ -48,11 +48,37 @@ function extractTomlVersion(content: string | null | undefined): string {
   if (!content) {
     return '0.1.0';
   }
-  const match = content.match(/^\s*version\s*=\s*["']([^"']+)["']/m);
-  if (match?.[1] && match[1].trim().length > 0) {
-    return match[1].trim();
+  const lines = content.split(/\r?\n/);
+  let currentSection = '';
+  const targetSections = new Set(['project', 'tool.poetry', 'package']);
+  let hasTargetSection = false;
+  let topLevelVersion: string | null = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) {
+      continue;
+    }
+    const sectionMatch = line.match(/^\[([^\]]+)\]$/);
+    if (sectionMatch?.[1]) {
+      currentSection = sectionMatch[1].trim();
+      if (targetSections.has(currentSection)) {
+        hasTargetSection = true;
+      }
+      continue;
+    }
+    const versionMatch = line.match(/^version\s*=\s*["']([^"']+)["']/);
+    if (versionMatch?.[1] && versionMatch[1].trim().length > 0) {
+      if (targetSections.has(currentSection)) {
+        return versionMatch[1].trim();
+      }
+      if (currentSection === '' && topLevelVersion === null) {
+        topLevelVersion = versionMatch[1].trim();
+      }
+    }
   }
-  return '0.1.0';
+
+  return !hasTargetSection && topLevelVersion ? topLevelVersion : '0.1.0';
 }
 
 function extractYamlVersion(content: string | null | undefined): string {
@@ -141,7 +167,9 @@ export function inspectReleaseSetup(existingPaths: readonly string[]): ReleaseSe
   const normalized = new Set(existingPaths.map(normalizePath));
   const hasWorkflowOrConfig =
     normalized.has('.github/workflows/release-please.yml') ||
-    normalized.has('release-please-config.json');
+    normalized.has('.github/workflows/release-please.yaml') ||
+    normalized.has('release-please-config.json') ||
+    normalized.has('.release-please-manifest.json');
   const hasChangelog = normalized.has('CHANGELOG.md');
 
   return {
@@ -159,7 +187,7 @@ export function generateReleaseGuardFiles(
   defaultBranch: string = 'main',
   options?: { hasExistingChangelog?: boolean },
 ): GeneratedReleaseFiles {
-  const branch = defaultBranch.trim() || 'main';
+  const branch = defaultBranch.trim().split(/\r?\n/)[0]?.trim() || 'main';
 
   const workflowYaml = [
     'name: Release Please',

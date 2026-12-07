@@ -1,12 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import { STACK_PROFILES } from '../stacks/stackRegistry';
 import {
   buildDependabotConfig,
   configureGithubRepoSecurity,
   type GithubApiTransport,
+  hasDependabotConfig,
   parseGhCliHttpOutput,
   parseGithubOwnerRepo,
+  writeDependabotConfig,
 } from './githubSecurity';
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
 
 describe('githubSecurity', () => {
   it('parses HTTPS and SSH GitHub remote URLs and rejects lookalike hosts', () => {
@@ -18,14 +34,20 @@ describe('githubSecurity', () => {
       owner: 'groovybronx',
       repo: 'Vibe-Guard',
     });
+    expect(parseGithubOwnerRepo('ssh://git@github.com/my.org/my-repo.js.git')).toEqual({
+      owner: 'my.org',
+      repo: 'my-repo.js',
+    });
     expect(parseGithubOwnerRepo('https://gitlab.com/user/repo.git')).toBeNull();
     expect(parseGithubOwnerRepo('https://evil-github.com/user/repo.git')).toBeNull();
     expect(parseGithubOwnerRepo('https://attacker.com/github.com/user/repo.git')).toBeNull();
     expect(parseGithubOwnerRepo('https://github.com/../etc')).toBeNull();
+    expect(parseGithubOwnerRepo('https://github.com/./repo')).toBeNull();
   });
 
-  it('parses final HTTP status and body across gh api redirect response blocks', () => {
+  it('parses final HTTP status and body across gh api redirect response blocks and error cases', () => {
     const redirected = [
+      '',
       'HTTP/1.1 301 Moved Permanently',
       'Location: https://api.github.com/repositories/123',
       '',
@@ -39,6 +61,19 @@ describe('githubSecurity', () => {
       status: 200,
       ok: true,
       bodyText: '{"id":123,"ok":true}',
+    });
+
+    const emptyErrorBody = 'HTTP/2 404 Not Found\r\nContent-Type: application/json\r\n\r\n';
+    expect(parseGhCliHttpOutput(emptyErrorBody, 'gh: Not Found (HTTP 404)', 1)).toEqual({
+      status: 404,
+      ok: false,
+      bodyText: 'gh: Not Found (HTTP 404)',
+    });
+
+    expect(parseGhCliHttpOutput('', 'gh: auth login required', 1)).toEqual({
+      status: 0,
+      ok: false,
+      bodyText: 'gh: auth login required',
     });
   });
 
@@ -60,7 +95,7 @@ describe('githubSecurity', () => {
     const transport: GithubApiTransport = {
       async request(method, endpoint, body) {
         calls.push(`${method} ${endpoint}`);
-        if (method === 'GET' && endpoint.endsWith('/rulesets')) {
+        if (method === 'GET' && endpoint.includes('/rulesets')) {
           return { status: 200, ok: true, bodyText: JSON.stringify(rulesets) };
         }
         if (method === 'POST' && endpoint.endsWith('/rulesets')) {
@@ -85,11 +120,11 @@ describe('githubSecurity', () => {
     let postCalls = 0;
     const pagedTransport: GithubApiTransport = {
       async request(method, endpoint) {
-        if (method === 'GET' && endpoint.endsWith('/rulesets')) {
-          const page1 = Array.from({ length: 30 }, (_, idx) => ({ name: `other-${idx}` }));
+        if (method === 'GET' && endpoint.includes('/rulesets?page=1&per_page=100')) {
+          const page1 = Array.from({ length: 100 }, (_, idx) => ({ name: `other-${idx}` }));
           return { status: 200, ok: true, bodyText: JSON.stringify(page1) };
         }
-        if (method === 'GET' && endpoint.includes('/rulesets?page=2')) {
+        if (method === 'GET' && endpoint.includes('/rulesets?page=2&per_page=100')) {
           return {
             status: 200,
             ok: true,
@@ -114,7 +149,7 @@ describe('githubSecurity', () => {
 
     const badJsonTransport: GithubApiTransport = {
       async request(method, endpoint) {
-        if (method === 'GET' && endpoint.endsWith('/rulesets')) {
+        if (method === 'GET' && endpoint.includes('/rulesets')) {
           return { status: 200, ok: true, bodyText: '{broken json' };
         }
         if (method === 'POST') {
@@ -143,7 +178,7 @@ describe('githubSecurity', () => {
         ) {
           return { status: 204, ok: true, bodyText: '' };
         }
-        if (method === 'PATCH' || endpoint.endsWith('/rulesets')) {
+        if (method === 'PATCH' || endpoint.includes('/rulesets')) {
           return { status: 403, ok: false, bodyText: 'Upgrade to GitHub Pro' };
         }
         return { status: 200, ok: true, bodyText: '{}' };
@@ -161,5 +196,67 @@ describe('githubSecurity', () => {
     expect(byFeature.secretScanningAndPushProtection).toBe('skipped-plan-limit');
     expect(byFeature.codeqlDefaultSetup).toBe('skipped-plan-limit');
     expect(byFeature.defaultBranchRuleset).toBe('skipped-plan-limit');
+  });
+
+  it('detects and writes dependabot config safely with overwrite control', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'vg-ghsec-'));
+    tempDirs.push(tmpDir);
+
+    expect(await hasDependabotConfig(tmpDir)).toBe(false);
+
+    const first = await writeDependabotConfig(tmpDir, [STACK_PROFILES.node]);
+    expect(first.written).toBe(true);
+    expect(first.alreadyExists).toBe(false);
+    expect(await hasDependabotConfig(tmpDir)).toBe(true);
+
+    const second = await writeDependabotConfig(tmpDir, [STACK_PROFILES.python], false);
+    expect(second.written).toBe(false);
+    expect(second.alreadyExists).toBe(true);
+    const contentAfterSkip = await readFile(first.filePath, 'utf8');
+    expect(contentAfterSkip).toContain('"npm"');
+    expect(contentAfterSkip).not.toContain('"pip"');
+
+    const third = await writeDependabotConfig(tmpDir, [STACK_PROFILES.python], true);
+    expect(third.written).toBe(true);
+    const contentAfterOverwrite = await readFile(first.filePath, 'utf8');
+    expect(contentAfterOverwrite).toContain('"pip"');
+
+    const yamlDir = await mkdtemp(path.join(os.tmpdir(), 'vg-ghsec-yaml-'));
+    tempDirs.push(yamlDir);
+    await mkdir(path.join(yamlDir, '.github'), { recursive: true });
+    await writeFile(path.join(yamlDir, '.github', 'dependabot.yaml'), 'version: 2\n', 'utf8');
+    expect(await hasDependabotConfig(yamlDir)).toBe(true);
+  });
+
+  it('reports 404, 500, transport exceptions, and ruleset pagination overflow as failed', async () => {
+    const failingTransport: GithubApiTransport = {
+      async request(_method, endpoint) {
+        if (endpoint.endsWith('/vulnerability-alerts')) {
+          return { status: 404, ok: false, bodyText: 'Not Found' };
+        }
+        if (endpoint.endsWith('/automated-security-fixes')) {
+          throw new Error('ECONNRESET');
+        }
+        if (endpoint.includes('/rulesets')) {
+          const fullPage = Array.from({ length: 100 }, (_, idx) => ({ name: `rule-${idx}` }));
+          return { status: 200, ok: true, bodyText: JSON.stringify(fullPage) };
+        }
+        return { status: 500, ok: false, bodyText: 'Internal Server Error' };
+      },
+    };
+
+    const report = await configureGithubRepoSecurity(
+      { owner: 'alice', repo: 'broken-repo' },
+      failingTransport,
+    );
+    const byFeature = Object.fromEntries(report.results.map((r) => [r.feature, r]));
+
+    expect(byFeature.secretScanningAndPushProtection?.status).toBe('failed');
+    expect(byFeature.dependabotAlerts?.status).toBe('failed');
+    expect(byFeature.dependabotSecurityUpdates?.status).toBe('failed');
+    expect(byFeature.dependabotSecurityUpdates?.detail).toContain('ECONNRESET');
+    expect(byFeature.codeqlDefaultSetup?.status).toBe('failed');
+    expect(byFeature.defaultBranchRuleset?.status).toBe('failed');
+    expect(byFeature.defaultBranchRuleset?.detail).toContain('pagination limit');
   });
 });

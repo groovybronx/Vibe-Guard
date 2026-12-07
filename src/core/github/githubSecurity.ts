@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
-import { fileExists } from '../fs/fsHelpers';
+import { fileExists, isPathWithinDirectory, resolveCanonicalPath } from '../fs/fsHelpers';
 import type { StackProfile } from '../stacks/stackRegistry';
 
 export interface GithubRepoTarget {
@@ -143,8 +143,12 @@ export async function writeDependabotConfig(
   stacks: readonly StackProfile[],
   overwrite = false,
 ): Promise<WriteDependabotResult> {
-  const githubDir = path.join(workspaceRoot, '.github');
+  const canonRoot = await resolveCanonicalPath(workspaceRoot);
+  const githubDir = path.join(canonRoot, '.github');
   const filePath = path.join(githubDir, 'dependabot.yml');
+  if (!(await isPathWithinDirectory(githubDir, canonRoot))) {
+    throw new Error('Refusing to write dependabot.yml outside workspace root.');
+  }
   const exists = await hasDependabotConfig(workspaceRoot);
 
   if (exists && !overwrite) {
@@ -163,7 +167,7 @@ function classifyPlanOrFailure(
   if (res.ok) {
     return { feature, status: 'enabled', detail: `HTTP ${res.status}` };
   }
-  if (res.status === 403 || res.status === 422 || res.status === 404) {
+  if (res.status === 403 || res.status === 422) {
     return {
       feature,
       status: 'skipped-plan-limit',
@@ -186,12 +190,12 @@ async function checkExistingVibeGuardRuleset(
   | { state: 'skipped-plan-limit'; detail: string }
   | { state: 'failed'; detail: string }
 > {
+  const perPage = 100;
   for (let page = 1; page <= MAX_RULESET_PAGES; page += 1) {
-    const endpoint =
-      page === 1 ? `${baseRepo}/rulesets` : `${baseRepo}/rulesets?page=${page}&per_page=100`;
+    const endpoint = `${baseRepo}/rulesets?page=${page}&per_page=${perPage}`;
     const listRes = await transport.request('GET', endpoint);
 
-    if (listRes.status === 403 || listRes.status === 404) {
+    if (listRes.status === 403) {
       return {
         state: 'skipped-plan-limit',
         detail: `HTTP ${listRes.status} (Rulesets require public repo or GitHub Pro/Team)`,
@@ -230,13 +234,15 @@ async function checkExistingVibeGuardRuleset(
       return { state: 'found' };
     }
 
-    const expectedPageThreshold = page === 1 ? 30 : 100;
-    if (parsed.length < expectedPageThreshold) {
+    if (parsed.length < perPage) {
       return { state: 'missing' };
     }
   }
 
-  return { state: 'missing' };
+  return {
+    state: 'failed',
+    detail: `Exceeded maximum ruleset pagination limit (${MAX_RULESET_PAGES} pages); cannot verify existing ruleset safely`,
+  };
 }
 
 /**
@@ -365,7 +371,7 @@ export function parseGhCliHttpOutput(
   stderr: string,
   exitCode: number | null,
 ): GithubApiResponse {
-  let remaining = stdout;
+  let remaining = stdout.trimStart();
 
   // Peel off intermediate redirect response blocks (e.g. HTTP/1.1 301 ... \r\n\r\n HTTP/2 200 ...)
   while (/^HTTP\/[\d.]+\s+\d{3}/i.test(remaining)) {
@@ -384,10 +390,12 @@ export function parseGhCliHttpOutput(
       : exitCode === 0
         ? 200
         : 0;
+    const ok = status >= 200 && status < 300;
+    const trimmedBody = afterSep.trim();
     return {
       status,
-      ok: status >= 200 && status < 300,
-      bodyText: afterSep.trim(),
+      ok,
+      bodyText: trimmedBody || (!ok ? stderr.trim() : ''),
     };
   }
 

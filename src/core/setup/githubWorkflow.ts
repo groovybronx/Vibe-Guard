@@ -86,6 +86,7 @@ function buildNodeCiSteps(
   scripts: readonly string[],
   packageManager: PackageManager,
   includeStepNames: boolean,
+  hasLockfile = true,
 ): string[] {
   const steps: string[] = [];
 
@@ -105,7 +106,7 @@ function buildNodeCiSteps(
       '        uses: actions/setup-node@v4',
       '        with:',
       '          node-version: 22',
-      `          cache: ${packageManager}`,
+      ...(hasLockfile ? [`          cache: ${packageManager}`] : []),
       '',
       '      - name: Install dependencies',
       `        run: ${getNodeInstallCommand(packageManager)}`,
@@ -129,7 +130,7 @@ function buildNodeCiSteps(
     '      - uses: actions/setup-node@v4',
     '        with:',
     '          node-version: 22',
-    `          cache: ${packageManager}`,
+    ...(hasLockfile ? [`          cache: ${packageManager}`] : []),
     `      - run: ${getNodeInstallCommand(packageManager)}`,
   );
   for (const script of scripts) {
@@ -141,14 +142,15 @@ function buildNodeCiSteps(
 /**
  * Builds the shared CI workflow header with PR/push triggers and PR concurrency cancellation.
  */
-function buildCiWorkflowHeader(): string[] {
+function buildCiWorkflowHeader(defaultBranch = 'main'): string[] {
+  const branch = defaultBranch.trim() || 'main';
   return [
     'name: CI',
     '',
     'on:',
     '  push:',
     '    branches:',
-    '      - main',
+    `      - ${branch}`,
     '  pull_request:',
     '',
     'concurrency:',
@@ -162,18 +164,23 @@ function buildCiWorkflowHeader(): string[] {
 /**
  * Generates a minimal, valid `.github/workflows/ci.yml` containing only
  * the scripts actually present in `package.json`.
+ * Returns `null` when `scripts` is empty.
  */
 export function buildGithubCiWorkflow(
   scripts: readonly string[],
   packageManager: PackageManager,
-): string {
+  options?: { defaultBranch?: string; hasLockfile?: boolean },
+): string | null {
+  if (scripts.length === 0) {
+    return null;
+  }
   const lines: string[] = [
-    ...buildCiWorkflowHeader(),
+    ...buildCiWorkflowHeader(options?.defaultBranch),
     '  validate:',
     '    runs-on: ubuntu-latest',
     '',
     '    steps:',
-    ...buildNodeCiSteps(scripts, packageManager, true),
+    ...buildNodeCiSteps(scripts, packageManager, true, options?.hasLockfile ?? true),
   ];
 
   return `${lines.join('\n')}\n`;
@@ -216,7 +223,12 @@ export async function getWorkspaceCiScripts(workspaceRoot: string): Promise<stri
  */
 export function buildPolyglotGithubCiWorkflow(
   stacks: readonly StackProfile[],
-  nodeOptions?: { scripts: readonly string[]; packageManager: PackageManager },
+  nodeOptions?: {
+    scripts: readonly string[];
+    packageManager: PackageManager;
+    defaultBranch?: string;
+    hasLockfile?: boolean;
+  },
 ): string | null {
   const jobs: string[] = [];
 
@@ -231,7 +243,7 @@ export function buildPolyglotGithubCiWorkflow(
         '  node:',
         '    runs-on: ubuntu-latest',
         '    steps:',
-        ...buildNodeCiSteps(scripts, pm, false),
+        ...buildNodeCiSteps(scripts, pm, false, nodeOptions?.hasLockfile ?? true),
       ];
       jobs.push(nodeLines.join('\n'));
     } else if (stack.id === 'python') {
@@ -335,7 +347,7 @@ export function buildPolyglotGithubCiWorkflow(
     return null;
   }
 
-  return [...buildCiWorkflowHeader(), jobs.join('\n\n'), ''].join('\n');
+  return [...buildCiWorkflowHeader(nodeOptions?.defaultBranch), jobs.join('\n\n'), ''].join('\n');
 }
 
 /**
@@ -359,56 +371,65 @@ export async function hasDetectableCi(workspaceRoot: string): Promise<boolean> {
 export async function writeGithubCiWorkflow(
   workspaceRoot: string,
   overwrite = false,
+  defaultBranch = 'main',
 ): Promise<WriteWorkflowResult> {
   const workflowsDir = path.join(workspaceRoot, '.github', 'workflows');
   const ciPath = path.join(workflowsDir, 'ci.yml');
-  const exists = await fileExists(ciPath);
+  const ciYamlPath = path.join(workflowsDir, 'ci.yaml');
+  const [hasCiYml, hasCiYaml] = await Promise.all([fileExists(ciPath), fileExists(ciYamlPath)]);
+  const exists = hasCiYml || hasCiYaml;
+  const targetPath = hasCiYaml && !hasCiYml ? ciYamlPath : ciPath;
 
-  const [hasPnpmLock, hasYarnLock, scripts, detected] = await Promise.all([
+  const [hasNpmLock, hasPnpmLock, hasYarnLock, scripts, detected] = await Promise.all([
+    fileExists(path.join(workspaceRoot, 'package-lock.json')),
     fileExists(path.join(workspaceRoot, 'pnpm-lock.yaml')),
     fileExists(path.join(workspaceRoot, 'yarn.lock')),
     getWorkspaceCiScripts(workspaceRoot),
     detectWorkspaceStacks(workspaceRoot),
   ]);
   const packageManager = detectPackageManager({ hasPnpmLock, hasYarnLock });
+  const hasLockfile = hasNpmLock || hasPnpmLock || hasYarnLock;
+  const hasNonNodeStack = detected.all.some((s) => s.id !== 'node' && s.id !== 'generic');
 
   if (exists && !overwrite) {
     return {
       written: false,
       alreadyExists: true,
-      noScriptsDetected: false,
-      filePath: ciPath,
+      noScriptsDetected: scripts.length === 0 && !hasNonNodeStack,
+      filePath: targetPath,
       scripts,
       packageManager,
     };
   }
 
-  const hasNonNodeStack = detected.all.some((s) => s.id !== 'node' && s.id !== 'generic');
   const yaml = !hasNonNodeStack
-    ? scripts.length > 0
-      ? buildGithubCiWorkflow(scripts, packageManager)
-      : null
-    : buildPolyglotGithubCiWorkflow(detected.all, { scripts, packageManager });
+    ? buildGithubCiWorkflow(scripts, packageManager, { defaultBranch, hasLockfile })
+    : buildPolyglotGithubCiWorkflow(detected.all, {
+        scripts,
+        packageManager,
+        defaultBranch,
+        hasLockfile,
+      });
 
   if (!yaml) {
     return {
       written: false,
       alreadyExists: exists,
       noScriptsDetected: true,
-      filePath: ciPath,
+      filePath: targetPath,
       scripts,
       packageManager,
     };
   }
 
   await mkdir(workflowsDir, { recursive: true });
-  await writeFile(ciPath, yaml, 'utf8');
+  await writeFile(targetPath, yaml, 'utf8');
 
   return {
     written: true,
     alreadyExists: exists,
     noScriptsDetected: false,
-    filePath: ciPath,
+    filePath: targetPath,
     scripts: scripts.length > 0 ? scripts : detected.all.map((s) => s.displayName),
     packageManager,
   };
