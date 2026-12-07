@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.19.2...vibeguard-antigravity-v0.20.0) (2026-12-07)
+
+
+### Features
+
+* **radar:** harden F10 radar scan and AGENTS.md sync ([#46](https://github.com/groovybronx/Vibe-Guard/issues/46)) ([8acfeba](https://github.com/groovybronx/Vibe-Guard/commit/8acfebaf847ee24cf4b7124dca8bd5f74db87ea0))
+
 ## [0.19.2](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.19.1...vibeguard-antigravity-v0.19.2) (2026-12-07)
 
 
