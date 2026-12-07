@@ -65,6 +65,10 @@ Perform a **rigorous, evidence-backed security review** targeting the blind spot
 - **Scope reviewed:** <files / PR / branch>
 - **Verdict:** `BLOCKED (CRITICAL/HIGH found)` | `PASS WITH WARNINGS` | `PASS`
 
+### Checked & Passed
+
+- <Domain>: PASS (<brief note of what was verified>)
+
 ### Findings
 
 #### [<SEVERITY>] <Short Title>
@@ -77,6 +81,4 @@ Perform a **rigorous, evidence-backed security review** targeting the blind spot
   ```
 ````
 
-```
-
-```
+If the verdict is `BLOCKED`, fix all `CRITICAL` and `HIGH` findings and re-verify before opening or merging the PR via `vibeguard-git-flow`.
