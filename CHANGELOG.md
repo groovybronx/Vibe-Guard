@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.18.0...vibeguard-antigravity-v0.19.0) (2026-12-07)
+
+
+### Features
+
+* **f05:** align git-flow and security-review skills with contract tests ([#38](https://github.com/groovybronx/Vibe-Guard/issues/38)) ([e872993](https://github.com/groovybronx/Vibe-Guard/commit/e872993d4678d4bed160b03da2de915eaaf4c737))
+
 ## [0.18.0](https://github.com/groovybronx/Vibe-Guard/compare/vibeguard-antigravity-v0.17.0...vibeguard-antigravity-v0.18.0) (2026-12-07)
 
 
