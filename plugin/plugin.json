@@ -2,7 +2,7 @@
   "name": "vibeguard",
   "displayName": "VibeGuard",
   "description": "Active project guardrail and workflow cockpit for AI-assisted coding: PRD framing, plan-first milestones, polyglot pro setup, and isolated Git snapshots.",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "author": "groovybronx",
   "repository": "https://github.com/groovybronx/Vibe-Guard",
   "logo": "assets/logo.svg",
