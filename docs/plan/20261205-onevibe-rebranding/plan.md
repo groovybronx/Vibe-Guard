@@ -1,6 +1,8 @@
 # Milestone Plan — Rebranding Public vers OneVibe
 
-> **Goal:** Préparer le rebranding public de **VibeGuard** vers **OneVibe** (_"Start and develop your project with solid rails"_) pour le Plugin Antigravity (`plugin/`), le dépôt et la documentation publique.
+## Goal
+
+Préparer le rebranding public de **VibeGuard** vers **OneVibe** (_"Start and develop your project with solid rails"_) pour le Plugin Antigravity (`plugin/`), le dépôt et la documentation publique.
 
 ---
 

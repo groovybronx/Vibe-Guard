@@ -58,3 +58,13 @@ jobs:
             plugin/dist/mcp-server.cjs; do
             test -s "$f" || { echo "Missing or empty plugin artifact: $f"; exit 1; }
           done
+
+      - name: Runtime smoke test for plugin bundles
+        run: |
+          echo '{"cwd":"'"$PWD"'"}' | node plugin/dist/hook-runner.cjs SessionStart --data-dir="$(mktemp -d)" > /dev/null
+          node -e '
+            const { spawnSync } = require("node:child_process");
+            const msg = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "ci-smoke", version: "1.0.0" } } });
+            const res = spawnSync("node", ["plugin/dist/mcp-server.cjs", "--data-dir=" + process.env.RUNNER_TEMP], { input: msg + "\n", encoding: "utf8", timeout: 5000 });
+            if (!res.stdout.includes("\"serverInfo\"")) { console.error(res.stderr); process.exit(1); }
+          '

@@ -9,10 +9,9 @@ Tu collabores au développement de **VibeGuard**, un **compagnon de workflow, d'
 
 ## 2. Principes d'architecture (Orchestrer, ne pas réinventer)
 
-- **Binôme Plugin Antigravity + Extension IDE (`.vsix`) :**
-  - `src/core/` : **100 % logique métier pure** (zéro import `vscode`), partagée entre l'extension IDE et le Plugin Antigravity (`src/plugin/`), testable instantanément dans `vitest`.
-  - `src/ide/` : couche mince dédiée aux avantages exclusifs de l'éditeur (barre de statut Blast Radius, diagnostics inline ciblés, Hover, API `vscode.git`, `launch.json`, `.vscode/extensions.json`).
-  - `src/plugin/` (Jalon 3+) : **Plugin Antigravity natif** (`plugin.json`, `hooks.json`, `rules/AGENTS.md`, `skills/`, MCP App) fonctionnant dans Antigravity IDE, Antigravity 2.0 et `agy` CLI.
+- **Surface unique — Plugin Antigravity (`plugin/`) :**
+  - `src/core/` : **100 % logique métier pure**, partagée entre les hooks (`src/plugin/hookRunner.ts`) et le serveur MCP (`src/plugin/mcp/mcpServer.ts`), testable instantanément dans `vitest`.
+  - `src/plugin/` + `plugin/` : **Plugin Antigravity natif** (`plugin.json`, `hooks.json`, `mcp_config.json`, `plugin/rules/AGENTS.md`, `plugin/skills/`, MCP App Cockpit) fonctionnant dans Antigravity IDE, Antigravity 2.0 et `agy` CLI.
 - **Déléguer aux outils pro standards :** Tout ce qui est déterministe (lint, formatage, hooks Git, scan de secrets, SAST, SCA, releases) doit s'appuyer sur des outils standards polyglottes (**GitHub Security APIs** : Push Protection, Dependabot, CodeQL, Rulesets ; **Lefthook** + **Gitleaks** ; **`.editorconfig`** ; linters/formatters natifs par stack ; **`release-please`**) ou sur les primitives natives d'Antigravity (`/grill-me`, `/plan`, Hooks, Skills). Ne jamais recoder de scripts fragiles qui doublonnent ces outils.
 - **Polyglotte par design :** Toujours distinguer un **socle universel** (agnostique au langage) et un **registre extensible de profils de stack** (`StackProfile`). Ne jamais limiter une fonctionnalité structurante à un seul langage.
 
@@ -36,7 +35,7 @@ Tu collabores au développement de **VibeGuard**, un **compagnon de workflow, d'
 ## 5. Règles du Radar éditeur (`src/core/radar/`)
 
 - Le Radar éditeur ne concurrence ni Gitleaks, ni ESLint/Ruff, ni CodeQL : il se concentre uniquement sur les **pièges vibecoding temps réel** non couverts par ces outils (ex. exposition de secrets côté client via `NEXT_PUBLIC_*` / `VITE_*`, boucles infinies d'appels réseau/LLM dans `useEffect`).
-- Chaque règle est une fonction pure sans dépendance `vscode`, accompagnée de diagnostics bilingues (`EN` / `FR` synchronisés dans `src/core/i18n/` : **Risque** + **Impact**), de cas positifs/négatifs dans `fixtures/` et de tests unitaires dans `vitest`.
+- Chaque règle est une fonction pure, accompagnée de diagnostics EN (`src/core/i18n/en.ts` : **Risk** + **Impact**), de cas positifs/négatifs dans `fixtures/` et de tests unitaires dans `vitest`.
 
 ## 6. Conventions de code
 
