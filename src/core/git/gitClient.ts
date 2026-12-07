@@ -100,6 +100,22 @@ export function parseNullDelimitedPaths(output: string): string[] {
 }
 
 /**
+ * Returns an environment object with fallback Git author/committer identity
+ * when global `user.name` / `user.email` are not configured.
+ */
+export function buildFallbackGitIdentityEnv(
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  return {
+    ...baseEnv,
+    GIT_AUTHOR_NAME: baseEnv.GIT_AUTHOR_NAME || 'VibeGuard',
+    GIT_AUTHOR_EMAIL: baseEnv.GIT_AUTHOR_EMAIL || 'vibeguard@local',
+    GIT_COMMITTER_NAME: baseEnv.GIT_COMMITTER_NAME || 'VibeGuard',
+    GIT_COMMITTER_EMAIL: baseEnv.GIT_COMMITTER_EMAIL || 'vibeguard@local',
+  };
+}
+
+/**
  * Minimal, asynchronous Git CLI wrapper scoped to a workspace root.
  * Uses `execFile` without a shell to prevent command injection and never throws unhandled errors.
  */
@@ -220,10 +236,21 @@ export class GitClient {
     const hasFilesToCommit =
       statusResult.ok && parsePorcelainStatusZ(statusResult.stdout).length > 0;
     const commitArgs = hasFilesToCommit
-      ? ['commit', '-m', 'chore: initial commit (VibeGuard)']
-      : ['commit', '--allow-empty', '-m', 'chore: initial commit (VibeGuard)'];
+      ? ['-c', 'commit.gpgsign=false', 'commit', '-m', 'chore: initial commit (VibeGuard)']
+      : [
+          '-c',
+          'commit.gpgsign=false',
+          'commit',
+          '--allow-empty',
+          '-m',
+          'chore: initial commit (VibeGuard)',
+        ];
 
-    const commitResult = await this.run(commitArgs);
+    let commitResult = await this.run(commitArgs);
+    if (!commitResult.ok) {
+      // Fallback identity if the user has not configured global git user.name / user.email yet.
+      commitResult = await this.run(commitArgs, { env: buildFallbackGitIdentityEnv() });
+    }
     if (!commitResult.ok) {
       return {
         success: false,

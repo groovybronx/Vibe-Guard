@@ -286,7 +286,7 @@ export async function runCockpitAction(
       ok: true,
       message: created
         ? `Snapshot created (${created.id}, ${created.filesCount} file(s)).`
-        : 'Working tree has no tracked changes to snapshot.',
+        : 'Working tree has no uncommitted changes to snapshot.',
       snapshot: await getCockpitSnapshot(workspaceRoot),
     };
   }
