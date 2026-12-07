@@ -273,7 +273,16 @@ export async function detectWorkspaceStacks(
   try {
     const entries = await readdir(workspaceRoot);
     return detectStacksFromEntries(entries);
-  } catch {
+  } catch (error: unknown) {
+    const code =
+      error !== null && typeof error === 'object' && 'code' in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+      console.warn(
+        `[VibeGuard] Failed to inspect workspace stacks in "${workspaceRoot}": ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     return {
       primary: STACK_PROFILES.generic,
       all: [STACK_PROFILES.generic],
